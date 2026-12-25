@@ -1,0 +1,311 @@
+/* Hojas: todo lo que se captura o edita aparece en un diálogo desde abajo. */
+(function (H) {
+  'use strict';
+  const { esc, icono, dinero } = H;
+  const A = H.analisis;
+  const F = H.formularios = {};
+  const hoja = () => document.getElementById('hoja');
+  const campo = (id) => document.getElementById(id);
+
+  // ---------- Diálogo ----------
+  H.abreHoja = ({ titulo, cuerpo, guardar = 'Guardar', borrar = null, alGuardar, listo, foco }) => {
+    const d = hoja();
+    d.innerHTML = `<form novalidate><header><h2 id="hoja-titulo">${esc(titulo)}</h2><button type="button" class="redondo" data-a="cierra" aria-label="Cerrar">${icono('x', 22)}</button></header>
+      <div class="cuerpo-hoja">${cuerpo}</div><p class="error" id="error" role="alert" hidden></p>
+      ${guardar || borrar ? `<footer>${borrar ? `<button type="button" class="boton peligro" id="hoja-borrar">${icono(borrar.icono || 'trash-2', 18)}${esc(borrar.texto)}</button>` : ''}${guardar ? `<button type="submit" class="boton rosa">${esc(guardar)}</button>` : ''}</footer>` : ''}</form>`;
+    d.querySelector('form').onsubmit = (ev) => {
+      ev.preventDefault();
+      const error = alGuardar?.();
+      if (error) H.error(error); else d.close();
+    };
+    if (borrar) campo('hoja-borrar').onclick = () => { d.close(); borrar.hacer(); };
+    listo?.(d);
+    if (!d.open) d.showModal();
+    d.scrollTop = 0;
+    const primero = foco && campo(foco);
+    if (primero) primero.focus(); else d.querySelector('[data-a=cierra]').focus({ focusVisible: false });
+  };
+  H.cierraHoja = () => hoja().close();
+  H.error = (texto) => { const p = campo('error'); if (p) { p.textContent = texto; p.hidden = false; p.scrollIntoView({ block: 'nearest' }); } };
+
+  const entradaMonto = (id, valor, etiqueta, grande = false) => `<label class="${grande ? 'monto-g' : 'texto'}" for="${id}"><span>${esc(etiqueta)}</span>
+    <span class="con-signo"><i>${esc(H.simbolo())}</i><input id="${id}" inputmode="decimal" autocomplete="off" placeholder="0" value="${valor ? esc(String(valor)) : ''}"></span></label>`;
+  const entradaTexto = (id, valor, etiqueta, mas = '') => `<label class="texto" for="${id}"><span>${esc(etiqueta)}</span><input id="${id}" autocomplete="off" value="${esc(valor)}" ${mas}></label>`;
+  const selector = (id, valor, etiqueta, opciones) => `<label class="texto" for="${id}"><span>${esc(etiqueta)}</span><select id="${id}">${opciones.map(([v, t]) => `<option value="${esc(v)}" ${String(v) === String(valor) ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select></label>`;
+  const chips = (nombre, valor, opciones, etiqueta) => `<fieldset class="chips"><legend>${esc(etiqueta)}</legend>${opciones.map(([v, t, ic]) => `<label><input type="radio" name="${nombre}" value="${esc(v)}" ${v === valor ? 'checked' : ''}><span>${ic ? icono(ic, 16) : ''}${esc(t)}</span></label>`).join('')}</fieldset>`;
+  const elegido = (nombre) => hoja().querySelector(`input[name="${nombre}"]:checked`)?.value;
+  const opcionesCuenta = () => H.estado.cuentas.map((c) => [c.id, c.nombre, H.TIPOS_CUENTA[c.tipo].icono]);
+
+  const rejillaCategorias = (tipo, actual) => {
+    const uso = {};
+    for (const m of H.estado.movs) if (m.cat) uso[m.cat] = (uso[m.cat] || 0) + 1;
+    for (const f of H.estado.perfil.favoritas) uso[f.cat] = (uso[f.cat] || 0) + 2;
+    const lista = (tipo === 'entrada' ? H.ENTRADAS : H.SALIDAS).map((c, i) => ({ c, i })).sort((a, b) => (uso[b.c.id] || 0) - (uso[a.c.id] || 0) || a.i - b.i).map((x) => x.c);
+    const pos = lista.findIndex((c) => c.id === actual);
+    if (pos > 7) lista.unshift(...lista.splice(pos, 1));
+    return `<fieldset class="categorias" id="categorias"><legend>${tipo === 'entrada' ? '¿De dónde llegó?' : '¿En qué se fue?'}</legend><div class="rejilla">
+      ${lista.map((c, i) => `<label ${i > 7 ? 'class="extra"' : ''}><input type="radio" name="cat" value="${c.id}" ${c.id === actual ? 'checked' : ''}><span>${icono(c.icono, 22)}${esc(c.corto || c.nombre)}</span></label>`).join('')}</div>
+      ${lista.length > 8 ? '<button type="button" class="liga" id="ver-todas">Ver todas las categorías</button>' : ''}</fieldset>`;
+  };
+
+  // ---------- Movimiento ----------
+  F.movimiento = (inicial = {}) => {
+    if (!H.estado.cuentas.length) return F.cuenta(null, 'Primero dinos dónde guardas tu dinero');
+    const editando = Boolean(inicial.id);
+    const b = editando ? { ...inicial } : H.nuevoMov({ cat: null, ...inicial, id: null });
+    let marcada = editando && b.hormiga !== null ? b.hormiga : null; // null: decide la regla
+
+    const lee = () => {
+      b.monto = H.leeMonto(campo('f-monto').value);
+      b.nota = campo('f-nota').value.trim();
+      b.fecha = campo('f-fecha').value || H.hoy();
+      b.cat = elegido('cat') || (b.tipo === 'traspaso' ? null : b.cat);
+      b.cuenta = elegido('cuenta') || b.cuenta;
+      b.destino = b.tipo === 'traspaso' ? elegido('destino') || b.destino : null;
+    };
+    const automatica = () => A.esHormiga(H.estado, { ...b, hormiga: null });
+    const refrescaHormiga = () => {
+      const caja = campo('f-hormiga');
+      if (!caja) return;
+      lee();
+      caja.checked = marcada ?? (Boolean(b.cat) && b.monto > 0 && automatica());
+    };
+
+    const dibuja = () => {
+      const cuentas = opcionesCuenta();
+      const titulo = editando ? 'Editar movimiento' : { salida: '¿Cuánto gastaste?', entrada: '¿Cuánto recibiste?', traspaso: '¿Cuánto moviste?' }[b.tipo];
+      if (b.tipo === 'traspaso' && (!b.destino || b.destino === b.cuenta)) b.destino = cuentas.find(([id]) => id !== b.cuenta)?.[0] || null;
+      H.abreHoja({
+        titulo, foco: editando ? null : 'f-monto',
+        cuerpo: `${b.fijo ? '' : `<div class="pestanas" role="group" aria-label="Tipo de movimiento">${[['salida', 'Gasté'], ['entrada', 'Recibí'], ['traspaso', 'Moví']].map(([t, n]) => `<button type="button" class="${t}" data-tipo="${t}" aria-pressed="${b.tipo === t}">${n}</button>`).join('')}</div>`}
+          ${entradaMonto('f-monto', b.monto, 'Monto', true)}
+          ${b.tipo === 'traspaso'
+            ? (cuentas.length < 2 ? '<p class="nota">Para mover dinero necesitas al menos dos cuentas. Agrega otra en la sección Cuentas.</p>' : chips('cuenta', b.cuenta, cuentas, 'Sale de') + chips('destino', b.destino, cuentas, 'Llega a'))
+            : rejillaCategorias(b.tipo, b.cat) + chips('cuenta', b.cuenta, cuentas, b.tipo === 'entrada' ? '¿A qué cuenta?' : '¿Con qué pagaste?')}
+          <div class="dos-campos"><label class="texto" for="f-fecha"><span>Fecha</span><input type="date" id="f-fecha" value="${b.fecha}" max="${H.hoy()}"></label>
+          ${entradaTexto('f-nota', b.nota, 'Nota (opcional)', `maxlength="120" placeholder="${b.tipo === 'salida' ? 'Ej. café con Ana' : ''}"`)}</div>
+          ${b.tipo === 'salida' && !b.fijo ? `<label class="interruptor" for="f-hormiga"><span class="bola hormiga-b">${icono('hormiga')}</span><span><b>Es gasto hormiga</b><small>Chiquito, de impulso o que se repite sin darte cuenta</small></span><input type="checkbox" id="f-hormiga" role="switch"></label>` : ''}`,
+        guardar: editando ? 'Guardar cambios' : { salida: 'Guardar gasto', entrada: 'Guardar entrada', traspaso: 'Mover dinero' }[b.tipo],
+        borrar: editando ? { texto: 'Borrar', hacer: () => H.cambia((e) => { e.movs = e.movs.filter((m) => m.id !== b.id); }, 'Movimiento borrado') } : null,
+        listo: (d) => {
+          d.querySelectorAll('.pestanas button').forEach((x) => { x.onclick = () => { lee(); if (b.tipo !== x.dataset.tipo) { b.tipo = x.dataset.tipo; b.cat = null; } dibuja(); }; });
+          const todas = campo('ver-todas');
+          if (todas) todas.onclick = () => { campo('categorias').classList.add('abierta'); todas.remove(); };
+          if (campo('f-hormiga')) {
+            refrescaHormiga();
+            campo('f-hormiga').onchange = (ev) => { marcada = ev.target.checked; };
+            campo('f-monto').oninput = refrescaHormiga;
+            campo('categorias').onchange = refrescaHormiga;
+          }
+        },
+        alGuardar: () => {
+          lee();
+          if (!(b.monto > 0)) { campo('f-monto').focus(); return 'Escribe el monto.'; }
+          if (b.tipo !== 'traspaso' && !b.cat) return b.tipo === 'entrada' ? 'Elige de dónde llegó.' : 'Elige en qué se fue.';
+          if (b.tipo === 'traspaso' && (!b.destino || b.destino === b.cuenta)) return 'Elige dos cuentas distintas.';
+          if (!H.esFechaValida(b.fecha)) return 'Revisa la fecha.';
+          if (b.tipo === 'traspaso') b.cat = null;
+          b.hormiga = b.tipo === 'salida' && marcada !== null && marcada !== automatica() ? marcada : null;
+          const nuevo = { ...b, id: b.id || H.id() };
+          if (!editando && A.esHormiga(H.estado, nuevo)) H.ui.nueva = nuevo.id;
+          if (H.mesDe(nuevo.fecha) !== H.ui.mes) H.ui.mes = H.mesDe(nuevo.fecha);
+          H.cambia((e) => { if (editando) e.movs = e.movs.map((m) => (m.id === nuevo.id ? nuevo : m)); else e.movs.push(nuevo); },
+            editando ? 'Cambios guardados' : { salida: `Gasto de ${dinero(nuevo.monto)} guardado`, entrada: `Entrada de ${dinero(nuevo.monto)} guardada`, traspaso: `Moviste ${dinero(nuevo.monto)}` }[nuevo.tipo]);
+        }
+      });
+    };
+    dibuja();
+  };
+
+  // ---------- Pagos y entradas fijas ----------
+  F.fijo = (fijo = null) => {
+    if (!H.estado.cuentas.length) return F.cuenta(null, 'Primero dinos dónde guardas tu dinero');
+    const b = fijo ? { ...fijo } : { id: null, tipo: 'salida', nombre: '', cat: 'suscripciones', monto: 0, frecuencia: 'mensual', dia: H.diaDe(H.hoy()), cuenta: H.cuentaPrincipal(), desde: null, omitidos: {} };
+    const mes = H.mesDe(H.hoy());
+    const pend = fijo && A.pendientes(H.estado, mes).some((p) => p.fijo.id === fijo.id);
+    const lee = () => { b.monto = H.leeMonto(campo('f-monto').value); b.nombre = campo('f-nombre').value.trim(); b.cat = campo('f-cat').value; b.frecuencia = campo('f-frec').value; b.dia = Number(campo('f-dia')?.value ?? b.dia); b.cuenta = campo('f-cuenta').value; };
+    const dibuja = () => H.abreHoja({
+      titulo: fijo ? 'Editar fijo' : 'Lo que se repite', foco: fijo ? null : 'f-nombre',
+      cuerpo: `<div class="pestanas" role="group" aria-label="Tipo">${[['salida', 'Lo pago'], ['entrada', 'Me llega']].map(([t, n]) => `<button type="button" class="${t}" data-tipo="${t}" aria-pressed="${b.tipo === t}">${n}</button>`).join('')}</div>
+        ${entradaTexto('f-nombre', b.nombre, 'Nombre', `maxlength="60" placeholder="${b.tipo === 'salida' ? 'Ej. renta, luz, música' : 'Ej. sueldo, beca'}"`)}
+        ${entradaMonto('f-monto', b.monto, 'Monto cada vez')}
+        ${selector('f-cat', b.cat, 'Categoría', (b.tipo === 'entrada' ? H.ENTRADAS : H.SALIDAS).map((c) => [c.id, c.nombre]))}
+        <div class="dos-campos">${selector('f-frec', b.frecuencia, '¿Cada cuánto?', Object.entries(H.FRECUENCIAS))}
+        ${b.frecuencia === 'mensual' ? selector('f-dia', b.dia || 1, 'Día del mes', Array.from({ length: 31 }, (_, i) => [i + 1, i === 30 ? 'Último día' : i + 1]))
+          : b.frecuencia === 'semanal' ? selector('f-dia', b.dia % 7, 'Día', [1, 2, 3, 4, 5, 6, 0].map((n) => [n, H.DIAS[n]])) : '<p class="nota">Cada 15 y fin de mes</p>'}</div>
+        ${selector('f-cuenta', b.cuenta, b.tipo === 'entrada' ? 'Llega a' : 'Sale de', H.estado.cuentas.map((c) => [c.id, c.nombre]))}
+        ${pend ? '<button type="button" class="liga" id="omite">Este mes no aplica, omitirlo</button>' : ''}`,
+      borrar: fijo ? { texto: 'Borrar', hacer: () => H.cambia((e) => { e.fijos = e.fijos.filter((f) => f.id !== b.id); }, `“${b.nombre}” ya no se repite`) } : null,
+      listo: (d) => {
+        d.querySelectorAll('.pestanas button').forEach((x) => { x.onclick = () => { lee(); if (b.tipo !== x.dataset.tipo) { b.tipo = x.dataset.tipo; b.cat = b.tipo === 'entrada' ? 'sueldo' : 'suscripciones'; } dibuja(); }; });
+        campo('f-frec').onchange = () => { lee(); if (b.frecuencia === 'semanal') b.dia = 5; else if (!b.dia) b.dia = 1; dibuja(); campo('f-frec').focus(); };
+        if (campo('omite')) campo('omite').onclick = () => { d.close(); H.cambia((e) => { const f = e.fijos.find((x) => x.id === b.id); f.omitidos[mes] = (f.omitidos[mes] || 0) + 1; }, 'Omitido por este mes'); };
+      },
+      alGuardar: () => {
+        lee();
+        if (!b.nombre) b.nombre = H.cat(b.cat).nombre;
+        if (!(b.monto > 0)) return 'Escribe el monto.';
+        const nuevo = { ...b, id: b.id || H.id(), desde: b.desde || H.hoy() };
+        H.cambia((e) => { if (fijo) e.fijos = e.fijos.map((f) => (f.id === nuevo.id ? nuevo : f)); else e.fijos.push(nuevo); }, `“${nuevo.nombre}” guardado`);
+      }
+    });
+    dibuja();
+  };
+
+  // ---------- Cuentas ----------
+  F.cuenta = (cuenta = null, titulo = null) => {
+    const b = cuenta ? { ...cuenta } : { id: null, nombre: '', tipo: 'debito', inicial: 0, limite: 0 };
+    const usada = cuenta && H.estado.movs.filter((m) => m.cuenta === b.id || m.destino === b.id).length;
+    const saldo = cuenta ? A.saldo(H.estado, b.id) : 0;
+    const lee = () => { b.nombre = campo('f-nombre').value.trim(); b.tipo = elegido('tipo') || b.tipo; b.limite = H.leeMonto(campo('f-limite')?.value); };
+    const dibuja = (valor) => {
+      const deuda = H.TIPOS_CUENTA[b.tipo].deuda;
+      H.abreHoja({
+        titulo: titulo || (cuenta ? 'Editar cuenta' : 'Agregar cuenta'), foco: cuenta ? null : 'f-nombre',
+        cuerpo: `${chips('tipo', b.tipo, Object.entries(H.TIPOS_CUENTA).map(([k, t]) => [k, t.nombre, t.icono]), '¿Qué es?')}
+          ${entradaTexto('f-nombre', b.nombre, 'Nombre', 'maxlength="40" placeholder="Ej. nómina, cartera"')}
+          ${entradaMonto('f-saldo', valor, deuda ? '¿Cuánto debes hoy?' : '¿Cuánto tienes hoy?')}
+          ${deuda ? entradaMonto('f-limite', b.limite, 'Límite de crédito (opcional)') : ''}
+          ${cuenta ? '<p class="nota">Si el monto no coincide con tu cuenta real, corrígelo aquí. Tus movimientos no cambian.</p>' : ''}`,
+        borrar: cuenta ? { texto: 'Borrar', hacer: () => F.confirma({
+          titulo: `¿Borrar “${b.nombre}”?`, texto: usada ? `También se borran sus ${H.plural(usada, 'movimiento', 'movimientos')} y los fijos ligados a ella.` : 'No tiene movimientos.', boton: 'Borrar cuenta',
+          hacer: () => H.cambia((e) => { e.cuentas = e.cuentas.filter((c) => c.id !== b.id); e.movs = e.movs.filter((m) => m.cuenta !== b.id && m.destino !== b.id); e.fijos = e.fijos.filter((f) => f.cuenta !== b.id); }, 'Cuenta borrada')
+        }) } : null,
+        listo: (d) => d.querySelectorAll('input[name=tipo]').forEach((x) => { x.onchange = () => { const v = H.leeMonto(campo('f-saldo').value); lee(); dibuja(v); hoja().querySelector('input[name=tipo]:checked').focus(); }; }),
+        alGuardar: () => {
+          lee();
+          if (!b.nombre) b.nombre = H.TIPOS_CUENTA[b.tipo].nombre;
+          const quiere = H.leeMonto(campo('f-saldo').value);
+          if (cuenta) {
+            // Ajusta el saldo de arranque para que el saldo de hoy sea el que la persona escribió.
+            const movido = saldo - (H.TIPOS_CUENTA[cuenta.tipo].deuda ? -cuenta.inicial : cuenta.inicial);
+            const inicial = (H.TIPOS_CUENTA[b.tipo].deuda ? -quiere : quiere) - movido;
+            b.inicial = H.TIPOS_CUENTA[b.tipo].deuda ? -inicial : inicial;
+          } else b.inicial = quiere;
+          const nueva = { id: b.id || H.id(), nombre: b.nombre, tipo: b.tipo, inicial: Math.round(b.inicial * 100) / 100, limite: H.TIPOS_CUENTA[b.tipo].deuda ? b.limite : 0 };
+          H.cambia((e) => { if (cuenta) e.cuentas = e.cuentas.map((c) => (c.id === nueva.id ? nueva : c)); else e.cuentas.push(nueva); }, `Cuenta “${nueva.nombre}” guardada`);
+        }
+      });
+    };
+    dibuja(Math.abs(saldo));
+  };
+
+  // ---------- Metas ----------
+  F.meta = (meta = null) => H.abreHoja({
+    titulo: meta ? 'Editar meta' : '¿Para qué quieres ahorrar?', foco: meta ? null : 'f-nombre',
+    cuerpo: `${entradaTexto('f-nombre', meta?.nombre || '', 'Nombre', 'maxlength="60" placeholder="Ej. viaje a la playa"')}${entradaMonto('f-objetivo', meta?.objetivo, '¿Cuánto necesitas?')}${entradaMonto('f-ahorrado', meta?.ahorrado, '¿Cuánto llevas apartado?')}`,
+    borrar: meta ? { texto: 'Borrar', hacer: () => H.cambia((e) => { e.metas = e.metas.filter((m) => m.id !== meta.id); }, 'Meta borrada') } : null,
+    alGuardar: () => {
+      const m = { id: meta?.id || H.id(), nombre: campo('f-nombre').value.trim(), objetivo: H.leeMonto(campo('f-objetivo').value), ahorrado: H.leeMonto(campo('f-ahorrado').value) };
+      if (!m.nombre) return 'Ponle nombre a tu meta.';
+      if (!(m.objetivo > 0)) return 'Escribe cuánto necesitas.';
+      H.cambia((e) => { if (meta) e.metas = e.metas.map((x) => (x.id === m.id ? m : x)); else e.metas.push(m); }, `Meta “${m.nombre}” guardada`);
+    }
+  });
+  F.abona = (meta) => {
+    const d = A.alDia(H.estado);
+    const falta = meta.objetivo - meta.ahorrado;
+    H.abreHoja({
+      titulo: `Apartar para “${meta.nombre}”`, foco: 'f-monto', guardar: 'Apartar',
+      cuerpo: `${entradaMonto('f-monto', '', 'Monto', true)}<p class="nota">Te faltan ${dinero(falta)}. ${d.libre > 0 ? `Hoy tienes ${dinero(d.libre, { redondo: true })} libres.` : 'Hoy no tienes dinero libre; aparta solo si estás seguro de no necesitarlo.'} El dinero no sale de tus cuentas: lo restamos de lo que puedes gastar.</p>`,
+      alGuardar: () => {
+        const n = H.leeMonto(campo('f-monto').value);
+        if (!(n > 0)) return 'Escribe cuánto quieres apartar.';
+        H.cambia((e) => { e.metas.find((m) => m.id === meta.id).ahorrado += n; }, n >= falta ? `¡Completaste “${meta.nombre}”!` : `Apartaste ${dinero(n)}`);
+      }
+    });
+  };
+
+  // ---------- Límites ----------
+  F.limite = (clave = null) => {
+    const e = H.estado;
+    const existe = clave && e.limites[clave];
+    const prom = (k) => { const h = A.habitual(e, H.sumaMeses(H.mesDe(H.hoy()), 0), H.enMes(H.mesDe(H.hoy()), 31)); return Math.round(k === 'hormigas' ? h.hormigas : h.porCat[k] || 0); };
+    const nota = (k) => { const p = prom(k); return p ? `Sueles gastar ${dinero(p)} al mes. Un límite realista es bajarle poco a poco: ${dinero(Math.round(p * 0.8 / 10) * 10)}.` : 'Te avisamos cuando llegues al 80% y cuando lo pases.'; };
+    const opciones = [['hormigas', 'Todas las hormigas'], ...H.SALIDAS.map((c) => [c.id, c.nombre])];
+    const inicial = clave || opciones.find(([k]) => !e.limites[k])[0];
+    H.abreHoja({
+      titulo: existe ? 'Cambiar límite' : 'Ponerle un límite', foco: 'f-monto', guardar: 'Guardar límite',
+      cuerpo: `${selector('f-clave', inicial, '¿A qué?', opciones)}${entradaMonto('f-monto', existe || '', 'Máximo al mes', true)}<p class="nota" id="f-pista">${nota(inicial)}</p>`,
+      borrar: existe ? { texto: 'Quitar', hacer: () => H.cambia((x) => { delete x.limites[clave]; }, 'Límite quitado') } : null,
+      listo: () => { campo('f-clave').onchange = (ev) => { campo('f-pista').textContent = nota(ev.target.value); }; },
+      alGuardar: () => {
+        const k = campo('f-clave').value, n = H.leeMonto(campo('f-monto').value);
+        if (!(n > 0)) return 'Escribe el máximo que quieres gastar.';
+        H.cambia((x) => { if (clave && clave !== k) delete x.limites[clave]; x.limites[k] = n; }, 'Límite guardado');
+      }
+    });
+  };
+
+  // ---------- Hormigas de un toque ----------
+  F.favoritas = () => {
+    const mias = new Map(H.estado.perfil.favoritas.map((f) => [f.cat, f.precio]));
+    H.abreHoja({
+      titulo: 'Tus hormigas de siempre',
+      cuerpo: `<p class="nota">Marca las que más compras y su precio normal. Aparecen en el inicio para anotarlas con un toque.</p><ul class="limpia favs">
+        ${H.SALIDAS.filter((c) => c.grupo === 'hormiga').map((c) => `<li><label for="v-${c.id}"><input type="checkbox" id="v-${c.id}" data-cat="${c.id}" ${mias.has(c.id) ? 'checked' : ''}>${icono(c.icono)}<span>${esc(c.nombre)}</span></label>
+          <span class="con-signo"><i>${esc(H.simbolo())}</i><input id="p-${c.id}" inputmode="decimal" aria-label="Precio de ${esc(c.nombre)}" value="${mias.get(c.id) ?? H.sugerido(c.sugerido)}"></span></li>`).join('')}</ul>`,
+      alGuardar: () => {
+        const lista = [...hoja().querySelectorAll('.favs input[type=checkbox]:checked')].map((x) => ({ cat: x.dataset.cat, precio: H.leeMonto(campo(`p-${x.dataset.cat}`).value) })).filter((f) => f.precio > 0);
+        if (!lista.length) return 'Marca al menos una, con su precio.';
+        H.cambia((e) => { e.perfil.favoritas = lista; }, 'Hormigas actualizadas');
+      }
+    });
+  };
+
+  // ---------- Confirmación y ajustes ----------
+  F.confirma = ({ titulo, texto, boton, icono: dibujo, hacer }) => H.abreHoja({ titulo, cuerpo: `<p>${esc(texto)}</p>`, guardar: null, borrar: { texto: boton, icono: dibujo, hacer } });
+
+  F.ajustes = () => {
+    const e = H.estado, p = e.perfil;
+    H.abreHoja({
+      titulo: 'Ajustes', guardar: 'Guardar cambios',
+      cuerpo: `${entradaTexto('f-nombre', p.nombre, '¿Cómo te llamas?', 'maxlength="40"')}
+        ${selector('f-moneda', p.moneda, 'Moneda', Object.entries(H.MONEDAS).map(([k, m]) => [k, `${m.nombre} (${k})`]))}
+        ${entradaMonto('f-umbral', p.umbral, 'Un gusto cuenta como hormiga si cuesta esto o menos')}
+        <h3>Tu información</h3><p class="nota">${H.almacenRoto ? 'Este navegador no deja guardar datos: se perderán al cerrar. Descarga una copia antes de salir.' : H.nube?.activa ? 'Se guarda en tu cuenta de Claude y solo tú puedes verla.' : 'Se guarda solo en este dispositivo. Descarga una copia de vez en cuando, por si cambias de teléfono o borras los datos del navegador.'}</p>
+        <div class="acciones"><button type="button" class="boton chico" data-a="respalda">${icono('download', 16)}Descargar copia</button>
+          <label class="boton chico" for="f-restaura">${icono('upload', 16)}Restaurar copia</label><input type="file" id="f-restaura" class="oculto" accept=".json,application/json">
+          <button type="button" class="boton chico" data-a="csv">${icono('list', 16)}Descargar para Excel</button></div>
+        <button type="button" class="liga peligro-t" data-a="borra-todo">Borrar todo y empezar de nuevo</button>`,
+      listo: () => { campo('f-restaura').onchange = (ev) => F.restaura(ev.target.files[0]); },
+      alGuardar: () => H.cambia((x) => {
+        x.perfil.nombre = campo('f-nombre').value.trim();
+        x.perfil.moneda = campo('f-moneda').value;
+        x.perfil.umbral = H.leeMonto(campo('f-umbral').value);
+        H.usaMoneda(x.perfil.moneda);
+      }, 'Ajustes guardados')
+    });
+  };
+
+  F.restaura = async (archivo) => {
+    if (!archivo) return;
+    let datos;
+    try { datos = JSON.parse(await archivo.text()); } catch { return H.error('Ese archivo no es una copia de Hormiguita. Busca uno que termine en .json.'); }
+    if (!datos || !Array.isArray(datos.movs) || !Array.isArray(datos.cuentas)) return H.error('Ese archivo no es una copia de Hormiguita.');
+    const limpio = H.sanea(datos);
+    F.confirma({
+      titulo: '¿Restaurar esta copia?', texto: `Tiene ${H.plural(limpio.movs.length, 'movimiento', 'movimientos')} y ${H.plural(limpio.cuentas.length, 'cuenta', 'cuentas')}. Reemplaza lo que tienes ahora.`, boton: 'Restaurar', icono: 'upload',
+      hacer: () => H.cambia(() => { H.estado = { ...limpio, perfil: { ...limpio.perfil, listo: true } }; H.usaMoneda(limpio.perfil.moneda); }, 'Copia restaurada')
+    });
+  };
+
+  // Descarga un archivo; dentro de Claude pide permiso y, si no se puede, copia el contenido.
+  H.descarga = async (nombre, texto, tipo) => {
+    try {
+      if (globalThis.claude?.use) {
+        const d = await claude.use('downloads');
+        if (d) { await d.save({ filename: nombre, data: new Blob([texto], { type: tipo }) }); return H.avisa('Archivo descargado'); }
+        await navigator.clipboard.writeText(texto);
+        return H.avisa('Aquí no se pueden descargar archivos. Copiamos el contenido: pégalo en una nota.');
+      }
+      const url = URL.createObjectURL(new Blob([texto], { type: tipo }));
+      const a = Object.assign(document.createElement('a'), { href: url, download: nombre });
+      document.body.append(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 4000);
+      H.avisa('Archivo descargado');
+    } catch { H.avisa('No se descargó el archivo. Inténtalo otra vez.'); }
+  };
+})(globalThis.H ??= {});

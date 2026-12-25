@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Hormiguita</title>
+<meta name="claude:search" content="Aplicación para controlar gastos personales en español. Al abrirla eliges tus entradas, salidas, gastos hormiga y cuentas; después registras movimientos con un toque. Hormigas animadas cargan los gastos chiquitos, un hormiguero muestra cuáles pesan más y un tinaco con fugas enseña a dónde se va el dinero. También lleva límites, pagos fijos y metas de ahorro. Otros nombres: control de gastos, presupuesto, finanzas personales, expense tracker.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="description" content="Controla tus entradas, salidas y cuentas, y descubre por dónde se te va el dinero.">
+<meta name="theme-color" content="#ffc61a" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#4a1a42" media="(prefers-color-scheme: dark)">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="iconos/icono.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="iconos/icono-180.png">
+<link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+<nav id="nav" aria-label="Secciones"></nav>
+<main id="vista" tabindex="-1"><noscript><p style="padding:24px">Hormiguita necesita JavaScript para funcionar. Actívalo en tu navegador y vuelve a abrir la página.</p></noscript></main>
+<button id="mas" class="mas" type="button" data-a="gaste" aria-label="Registrar un gasto" hidden></button>
+<dialog id="hoja" aria-labelledby="hoja-titulo"></dialog>
+<div id="avisos" role="status" aria-live="polite"></div>
+<div id="dato" aria-hidden="true"></div>
+
+<script src="js/iconos.js"></script>
+<script src="js/base.js"></script>
+<script src="js/catalogo.js"></script>
+<script src="js/analisis.js"></script>
+<script src="js/datos.js"></script>
+<script src="js/ejemplo.js"></script>
+<script src="js/hormigas.js"></script>
+<script src="js/graficas.js"></script>
+<script src="js/vistas.js"></script>
+<script src="js/formularios.js"></script>
+<script src="js/bienvenida.js"></script>
+<script src="js/nube.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>
