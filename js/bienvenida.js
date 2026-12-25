@@ -1,26 +1,30 @@
-/* Primera vez: la persona elige sus entradas, salidas, hormigas y cuentas. */
+/* Primera vez: la persona elige sus entradas, gastos fijos, salidas, hormigas y cuentas. */
 (function (H) {
   'use strict';
   const { esc, icono, dinero } = H;
   const B = H.bienvenida = {};
   const CLAVE = 'hormiguita:inicio';
-  const nuevo = () => ({ paso: 0, nombre: '', moneda: 'MXN', entradas: {}, salidas: {}, hormigas: {}, cuentas: { efectivo: { saldo: '' }, debito: { saldo: '' } } });
+  const nuevo = () => ({ paso: 0, nombre: '', moneda: 'MXN', entradas: {}, fijos: {}, salidas: {}, hormigas: {}, cuentas: { efectivo: { saldo: '' }, debito: { saldo: '' } } });
   let b = null;
 
   const recuerda = () => { try { localStorage.setItem(CLAVE, JSON.stringify(b)); } catch { /* sin almacenamiento: sigue en memoria */ } };
   const lee = () => {
     if (b) return;
     b = nuevo();
-    try { const g = JSON.parse(localStorage.getItem(CLAVE)); if (g && typeof g === 'object' && g.paso >= 0 && g.paso <= 4 && H.MONEDAS[g.moneda]) b = { ...b, ...g }; } catch { /* empieza en blanco */ }
+    try { const g = JSON.parse(localStorage.getItem(CLAVE)); if (g && typeof g === 'object' && g.fijos && g.paso >= 0 && g.paso <= 5 && H.MONEDAS[g.moneda]) b = { ...b, ...g }; } catch { /* empieza en blanco */ }
     H.usaMoneda(b.moneda);
   };
   B.reinicia = () => { b = nuevo(); try { localStorage.removeItem(CLAVE); } catch { /* nada que borrar */ } };
 
-  const VECES = { mensual: 1, quincenal: 2, semanal: 52 / 12, varia: 1 };
+  const alMes = (v) => H.leeMonto(v.monto) * H.analisis.vecesAlMes(v);
+  const comun = (id) => H.FIJOS_COMUNES.find((c) => c.id === id);
+  // La renta, la luz y demás se eligen en los gastos fijos; aquí quedan los que varían.
+  const variables = (grupo) => H.SALIDAS.filter((c) => c.grupo === grupo && !c.fijo && c.id !== 'otros');
   const $ = (n) => dinero(n, { redondo: true });
   const suma = (o, f) => Object.entries(o).reduce((t, [k, v]) => t + f(v, k), 0);
-  const entraAlMes = () => suma(b.entradas, (v) => H.leeMonto(v.monto) * VECES[v.frecuencia]);
-  const saleAlMes = () => suma(b.salidas, (v) => H.leeMonto(v.monto));
+  const entraAlMes = () => suma(b.entradas, alMes);
+  const fijoAlMes = () => suma(b.fijos, alMes);
+  const saleAlMes = () => fijoAlMes() + suma(b.salidas, (v) => H.leeMonto(v.monto));
   const hormigasAlMes = () => suma(b.hormigas, (v) => H.leeMonto(v.precio) * v.veces * 52 / 12);
 
   const campoMonto = (grupo, id, clave, valor, etiqueta) => `<label class="mini"><span>${etiqueta}</span><span class="con-signo"><i>${esc(H.simbolo())}</i><input id="i-${grupo}-${id}" inputmode="decimal" autocomplete="off" placeholder="0" data-i="inicio" data-grupo="${grupo}" data-id="${id}" data-k="${clave}" value="${esc(valor)}"></span></label>`;
@@ -30,21 +34,33 @@
     return `<div class="opcion${si ? ' si' : ''}"><button type="button" id="o-${grupo}-${c.id}" data-a="opcion" data-grupo="${grupo}" data-id="${c.id}" aria-pressed="${si}">${icono(c.icono, 24)}<span>${esc(c.nombre)}</span>${icono('check', 18)}</button>${si ? `<div class="detalle">${detalle(b[grupo][c.id])}</div>` : ''}</div>`;
   };
 
+  const elige = (grupo, id, valor, opciones) => `<label class="mini"><span>¿Cada cuánto?</span><select data-c="inicio" data-grupo="${grupo}" data-id="${id}" data-k="frecuencia" id="s-${grupo}-${id}">${opciones.map(([k, t]) => `<option value="${k}" ${valor === k ? 'selected' : ''}>${t}</option>`).join('')}</select></label>`;
+  const HABITUALES = Object.entries(H.FRECUENCIAS).filter(([k]) => ['mensual', 'quincenal', 'semanal'].includes(k));
+
   const PASOS = [
     null,
     {
       campo: 'agua-c', titulo: '¿De dónde te entra dinero?', texto: 'Elige todas las que apliquen y pon cuánto recibes cada vez. Un aproximado está bien.',
-      cuerpo: () => `<div class="opciones">${H.ENTRADAS.map((c) => opcion('entradas', c, (v) => `${campoMonto('entradas', c.id, 'monto', v.monto, 'Recibo')}
-        <label class="mini"><span>¿Cada cuánto?</span><select data-c="inicio" data-grupo="entradas" data-id="${c.id}" data-k="frecuencia" id="s-${c.id}">${[...Object.entries(H.FRECUENCIAS), ['varia', 'Varía, al mes']].map(([k, t]) => `<option value="${k}" ${v.frecuencia === k ? 'selected' : ''}>${t}</option>`).join('')}</select></label>`)).join('')}</div>`,
+      cuerpo: () => `<div class="opciones">${H.ENTRADAS.map((c) => opcion('entradas', c, (v) => `${campoMonto('entradas', c.id, 'monto', v.monto, 'Recibo')}${elige('entradas', c.id, v.frecuencia, [...HABITUALES, ['varia', 'Varía, al mes']])}`)).join('')}</div>`,
       pie: () => (entraAlMes() ? `Te entran unos <b>${$(entraAlMes())}</b> al mes` : 'Elige al menos una para seguir, o sáltate este paso')
     },
     {
-      campo: 'rosa-c', titulo: '¿En qué se te va?', texto: 'Marca tus gastos de siempre y cuánto pagas al mes. Lo chiquito viene en el siguiente paso.',
-      cuerpo: () => ['necesidad', 'gusto'].map((g) => `<h2>${g === 'necesidad' ? 'Lo necesario' : 'Tus gustos'}</h2><div class="opciones">${H.SALIDAS.filter((c) => c.grupo === g && c.id !== 'otros').map((c) => opcion('salidas', c, (v) => campoMonto('salidas', c.id, 'monto', v.monto, 'Al mes'))).join('')}</div>`).join(''),
+      campo: 'morado-c', titulo: '¿Cuáles son tus gastos fijos?', texto: 'Lo que pagas siempre, quieras o no. Elige los tuyos y te avisamos cuando toque cada uno.',
+      cuerpo: () => `<div class="opciones">${H.FIJOS_COMUNES.map((c) => opcion('fijos', c, (v) => `${campoMonto('fijos', c.id, 'monto', v.monto, c.varia ? 'Pago unos' : 'Pago')}${elige('fijos', c.id, v.frecuencia, Object.entries(H.FRECUENCIAS))}
+        ${v.frecuencia === 'quincenal' ? '' : `<label class="mini ancho"><span>¿Cuándo toca el próximo?</span><input type="date" id="d-${c.id}" data-i="inicio" data-grupo="fijos" data-id="${c.id}" data-k="proximo" min="${H.hoy()}" value="${esc(v.proximo)}"></label>`}`)).join('')}</div>`,
+      pie: () => {
+        const fijo = fijoAlMes(), entra = entraAlMes();
+        if (!fijo) return 'Marca los que pagas, aunque no sea cada mes';
+        return `Son <b>${$(fijo)}</b> fijos al mes${entra ? `, ${Math.round(fijo / entra * 100)}% de lo que te entra` : ''}`;
+      }
+    },
+    {
+      campo: 'rosa-c', titulo: '¿En qué más se te va?', texto: 'Marca lo que cambia cada mes y pon un aproximado. Lo chiquito viene en el siguiente paso.',
+      cuerpo: () => ['necesidad', 'gusto'].map((g) => `<h2>${g === 'necesidad' ? 'Lo necesario' : 'Tus gustos'}</h2><div class="opciones">${variables(g).map((c) => opcion('salidas', c, (v) => campoMonto('salidas', c.id, 'monto', v.monto, 'Al mes'))).join('')}</div>`).join(''),
       pie: () => {
         const sale = saleAlMes(), entra = entraAlMes();
-        if (!sale) return 'Marca lo que pagas cada mes';
-        return entra ? `Salen <b>${$(sale)}</b> al mes. ${entra >= sale ? `Hasta aquí te quedarían ${$(entra - sale)}` : `Ya son ${$(sale - entra)} más de lo que entra`}` : `Salen <b>${$(sale)}</b> al mes`;
+        if (!sale) return 'Marca en qué gastas cada mes';
+        return entra ? `Con lo fijo, salen <b>${$(sale)}</b> al mes. ${entra >= sale ? `Hasta aquí te quedarían ${$(entra - sale)}` : `Ya son ${$(sale - entra)} más de lo que entra`}` : `Salen <b>${$(sale)}</b> al mes`;
       }
     },
     {
@@ -75,9 +91,9 @@
     }
     const p = PASOS[b.paso];
     return `<section class="campo ${p.campo} paso"><div class="dentro">
-      <div class="avance" role="img" aria-label="Paso ${b.paso} de 4">${[1, 2, 3, 4].map((n) => `<i class="${n <= b.paso ? 'ya' : ''}"></i>`).join('')}</div>
+      <div class="avance" role="img" aria-label="Paso ${b.paso} de 5">${[1, 2, 3, 4, 5].map((n) => `<i class="${n <= b.paso ? 'ya' : ''}"></i>`).join('')}</div>
       <h1>${p.titulo}</h1><p class="entrada-t">${p.texto}</p>${p.cuerpo()}</div></section>
-      <footer class="pie-paso"><p id="pie" aria-live="polite">${p.pie()}</p><div><button type="button" class="boton" data-a="paso" data-n="-1">Atrás</button><button type="button" class="boton rosa" data-a="${b.paso === 4 ? 'termina' : 'paso'}" data-n="1">${b.paso === 4 ? 'Ver mi resultado' : 'Seguir'}</button></div></footer>`;
+      <footer class="pie-paso"><p id="pie" aria-live="polite">${p.pie()}</p><div><button type="button" class="boton" data-a="paso" data-n="-1">Atrás</button><button type="button" class="boton rosa" data-a="${b.paso === 5 ? 'termina' : 'paso'}" data-n="1">${b.paso === 5 ? 'Ver mi resultado' : 'Seguir'}</button></div></footer>`;
   };
 
   B.dibuja = (raiz) => {
@@ -88,11 +104,11 @@
   const pie = () => { const p = document.getElementById('pie'); if (p) p.innerHTML = PASOS[b.paso].pie(); recuerda(); };
 
   B.acciones = {
-    paso: (el) => { b.paso = Math.max(0, Math.min(4, b.paso + Number(el.dataset.n))); recuerda(); H.pinta({ arriba: true }); },
+    paso: (el) => { b.paso = Math.max(0, Math.min(5, b.paso + Number(el.dataset.n))); recuerda(); H.pinta({ arriba: true }); },
     opcion: (el) => {
       const { grupo, id } = el.dataset;
       if (b[grupo][id]) delete b[grupo][id];
-      else b[grupo][id] = { entradas: () => ({ monto: '', frecuencia: H.cat(id).frecuencia }), salidas: () => ({ monto: '' }), hormigas: () => ({ precio: String(H.sugerido(H.cat(id).sugerido)), veces: 3 }), cuentas: () => ({ saldo: '' }) }[grupo]();
+      else b[grupo][id] = { entradas: () => ({ monto: '', frecuencia: H.cat(id).frecuencia }), fijos: () => ({ monto: '', frecuencia: comun(id).frecuencia, proximo: comun(id).frecuencia === 'anual' ? '' : H.siguienteDia(comun(id).dia) }), salidas: () => ({ monto: '' }), hormigas: () => ({ precio: String(H.sugerido(H.cat(id).sugerido)), veces: 3 }), cuentas: () => ({ saldo: '' }) }[grupo]();
       const si = Boolean(b[grupo][id]);
       H.pinta();
       recuerda();
@@ -100,11 +116,11 @@
     },
     menos: (el) => B.veces(el.dataset.id, -1),
     'mas-uno': (el) => B.veces(el.dataset.id, 1),
-    ejemplo: () => { H.reemplaza(H.creaEjemplo()); H.ve('inicio'); },
+    ejemplo: () => { H.reemplaza(H.creaEjemplo()); H.ve('inicio'); H.cobraAutomaticos(); },
     termina: () => B.termina()
   };
   B.veces = (id, n) => { const h = b.hormigas[id]; h.veces = Math.max(1, Math.min(30, h.veces + n)); document.getElementById(`n-${id}`).textContent = h.veces; pie(); };
-  B.escribe = (el) => { b[el.dataset.grupo][el.dataset.id][el.dataset.k] = el.value; pie(); };
+  B.escribe = (el) => { b[el.dataset.grupo][el.dataset.id][el.dataset.k] = el.value; pie(); if (el.dataset.grupo === 'fijos' && el.dataset.k === 'frecuencia') H.pinta(); };
   B.datos = (el) => { b[el.dataset.k] = el.value; if (el.dataset.k === 'moneda') H.usaMoneda(b.moneda); recuerda(); };
 
   // Convierte las respuestas en cuentas, fijos, hormigas de un toque y un primer cálculo.
@@ -114,17 +130,26 @@
     const elegidas = Object.keys(b.cuentas).length ? b.cuentas : { efectivo: { saldo: '' } };
     e.cuentas = Object.entries(elegidas).map(([tipo, v]) => ({ id: H.id(), nombre: { efectivo: 'Cartera', debito: 'Débito', digital: 'Cartera digital', credito: 'Tarjeta de crédito', ahorro: 'Ahorro', inversion: 'Inversión' }[tipo], tipo, inicial: H.leeMonto(v.saldo), limite: 0 }));
     const diario = e.cuentas.find((c) => c.tipo === 'debito') || e.cuentas.find((c) => H.TIPOS_CUENTA[c.tipo].gastable) || e.cuentas[0];
-    const fijo = (tipo, c, monto, frecuencia, dia) => ({ id: H.id(), tipo, nombre: c.nombre, cat: c.id, monto, frecuencia, dia, cuenta: diario.id, desde: hoy, omitidos: {} });
     for (const [id, v] of Object.entries(b.entradas)) {
       const monto = H.leeMonto(v.monto);
-      if (monto && v.frecuencia !== 'varia') e.fijos.push(fijo('entrada', H.cat(id), monto, v.frecuencia, v.frecuencia === 'semanal' ? 5 : 1));
+      if (monto && v.frecuencia !== 'varia') e.fijos.push(H.nuevoFijo({ tipo: 'entrada', nombre: H.cat(id).nombre, cat: id, monto, frecuencia: v.frecuencia, dia: v.frecuencia === 'semanal' ? 5 : 1, cuenta: diario.id }));
     }
     const porCat = {};
+    // Lo automático empieza mañana: el saldo de hoy es el que la persona acaba de escribir.
+    for (const [id, v] of Object.entries(b.fijos)) {
+      const monto = H.leeMonto(v.monto), c = comun(id);
+      if (!monto) continue;
+      const f = H.nuevoFijo({ nombre: c.nombre, cat: c.cat, icono: c.icono, monto, frecuencia: v.frecuencia, dia: c.dia, varia: Boolean(c.varia), auto: c.auto ? H.sumaDias(hoy, 1) : null, cuenta: diario.id });
+      // Sin fecha, lo anual se deja para dentro de un año y se corrige después; lo demás, para el siguiente día usual.
+      const sinFecha = v.frecuencia === 'anual' ? H.enMes(H.sumaMeses(H.mesDe(hoy), 12), c.dia) : H.siguienteDia(c.dia);
+      if (v.frecuencia !== 'quincenal') H.ponFecha(f, H.esFechaValida(v.proximo) && v.proximo >= hoy ? v.proximo : sinFecha);
+      e.fijos.push(f);
+      porCat[c.cat] = (porCat[c.cat] || 0) + Math.round(alMes(v));
+    }
     for (const [id, v] of Object.entries(b.salidas)) {
       const monto = H.leeMonto(v.monto);
       if (!monto) continue;
-      porCat[id] = monto;
-      if (H.cat(id).fijo) e.fijos.push(fijo('salida', H.cat(id), monto, 'mensual', H.cat(id).dia));
+      porCat[id] = (porCat[id] || 0) + monto;
     }
     const hormigas = {};
     for (const [id, v] of Object.entries(b.hormigas)) {

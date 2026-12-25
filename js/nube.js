@@ -3,7 +3,7 @@
    Cada persona escribe en su espacio privado: un documento "base" y uno por mes de movimientos. */
 (function (H) {
   'use strict';
-  const N = H.nube = { activa: false, buscando: false, avisa: () => {}, inicia: () => {} };
+  const N = H.nube = { activa: false, buscando: false, espera: false, avisa: () => {}, inicia: () => {} };
   if (!globalThis.claude?.use) return;
 
   // Texto con las llaves en orden, para comparar sin importar cómo las devuelva el servidor.
@@ -25,6 +25,9 @@
   const remoto = new Map(); // último contenido conocido de cada documento
 
   const terminaBusqueda = () => { N.buscando = false; document.getElementById('buscando')?.remove(); };
+  // Ya se sabe qué hay guardado (o que no se puede consultar): toca anotar los cobros automáticos.
+  const alCorriente = () => { N.espera = false; H.cobraAutomaticos(); };
+  const sinNube = () => { terminaBusqueda(); alCorriente(); };
   const ocupado = () => subiendo || espera !== null;
 
   const recibe = (snap) => {
@@ -37,7 +40,7 @@
     const cambio = docs.size !== remoto.size || [...docs].some(([id, d]) => canon(d) !== remoto.get(id));
     remoto.clear();
     for (const [id, d] of docs) remoto.set(id, canon(d));
-    if (!docs.has('base')) { if (primera) N.avisa(); return; } // nada guardado todavía: sube lo de aquí
+    if (!docs.has('base')) { if (primera) { N.avisa(); alCorriente(); } return; } // nada guardado todavía: sube lo de aquí
     if (!cambio) return;
     const nuevo = H.sanea(junta(docs));
     if (primera && tocado && !H.estado.demo) {
@@ -51,6 +54,7 @@
     H.usaMoneda(nuevo.perfil.moneda);
     H.guardaAqui();
     H.pinta();
+    alCorriente();
   };
 
   const sube = async () => {
@@ -89,13 +93,14 @@
 
   N.inicia = async () => {
     N.buscando = !H.estado.perfil.listo;
+    N.espera = true;
     setTimeout(terminaBusqueda, 10000);
     try {
       const [db, user] = await Promise.all([claude.use('db'), claude.use('user')]);
       const id = db && user ? await user.id() : null;
-      if (!id) return terminaBusqueda();
+      if (!id) return sinNube();
       col = db.collection(`data/users/${id}`);
-      col.onSnapshot((s) => { N.activa = N.activa || !s.metadata.fromCache; recibe(s); }, () => { N.activa = false; terminaBusqueda(); });
-    } catch { terminaBusqueda(); }
+      col.onSnapshot((s) => { N.activa = N.activa || !s.metadata.fromCache; recibe(s); }, () => { N.activa = false; sinNube(); });
+    } catch { sinNube(); }
   };
 })(globalThis.H ??= {});

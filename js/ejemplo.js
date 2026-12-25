@@ -18,7 +18,7 @@
       favoritas: [{ cat: 'cafe', precio: 58 }, { cat: 'antojos', precio: 32 }, { cat: 'refrescos', precio: 22 }, { cat: 'taxis', precio: 85 }, { cat: 'propinas', precio: 40 }],
       estimado: {
         entradas: 21500,
-        porCat: { vivienda: 6200, super: 2800, servicios: 680, internet: 549, transporte: 900, domicilio: 1500, restaurantes: 1200, suscripciones: 647, diversion: 900 },
+        porCat: { vivienda: 6200, super: 2800, servicios: 730, internet: 798, transporte: 900, domicilio: 1500, restaurantes: 1200, suscripciones: 647, diversion: 900 },
         hormigas: { cafe: { monto: 1000, veces: 17 }, antojos: { monto: 520, veces: 16 }, taxis: { monto: 680, veces: 8 }, refrescos: { monto: 260, veces: 12 } }
       }
     };
@@ -28,19 +28,23 @@
       { id: 'credito', nombre: 'Tarjeta de crédito', tipo: 'credito', inicial: 2400, limite: 18000 },
       { id: 'alcancia', nombre: 'Alcancía', tipo: 'ahorro', inicial: 7500, limite: 0 }
     ];
-    const fijo = (id, tipo, nombre, cat, monto, frecuencia, dia, cuenta = 'nomina') => ({ id, tipo, nombre, cat, monto, frecuencia, dia, cuenta, desde, omitidos: {} });
+    const enMeses = (n) => Number(H.sumaMeses(mes, n).slice(5, 7));
+    const fijo = (id, tipo, nombre, cat, monto, frecuencia, dia, mas = {}) => H.nuevoFijo({ id, tipo, nombre, cat, monto, frecuencia, dia, cuenta: 'nomina', desde, ancla: enMeses(0), ...mas });
     e.fijos = [
       fijo('f-sueldo', 'entrada', 'Sueldo', 'sueldo', 9500, 'quincenal', 15),
       fijo('f-renta', 'salida', 'Renta', 'vivienda', 6200, 'mensual', 1),
-      fijo('f-luz', 'salida', 'Luz y gas', 'servicios', 680, 'mensual', 10),
-      fijo('f-net', 'salida', 'Internet y celular', 'internet', 549, 'mensual', 12),
-      fijo('f-peli', 'salida', 'Películas', 'suscripciones', 219, 'mensual', 6, 'credito'),
-      fijo('f-musica', 'salida', 'Música', 'suscripciones', 129, 'mensual', 9, 'credito'),
-      fijo('f-gym', 'salida', 'Gimnasio', 'suscripciones', 299, 'mensual', 20, 'credito')
+      fijo('f-luz', 'salida', 'Luz', 'servicios', 740, 'bimestral', 10, { varia: true }),
+      fijo('f-gas', 'salida', 'Gas', 'servicios', 360, 'mensual', 14, { varia: true, icono: 'flame' }),
+      fijo('f-net', 'salida', 'Internet', 'internet', 549, 'mensual', 12),
+      fijo('f-cel', 'salida', 'Celular', 'internet', 249, 'mensual', 28, { icono: 'smartphone' }),
+      fijo('f-peli', 'salida', 'Películas', 'suscripciones', 219, 'mensual', 6, { cuenta: 'credito', auto: desde }),
+      fijo('f-musica', 'salida', 'Música', 'suscripciones', 129, 'mensual', 9, { cuenta: 'credito', auto: desde, icono: 'music' }),
+      fijo('f-gym', 'salida', 'Gimnasio', 'suscripciones', 299, 'mensual', 20, { cuenta: 'credito', icono: 'dumbbell' }),
+      fijo('f-seguro', 'salida', 'Seguro del auto', 'seguros', 6800, 'anual', 14, { ancla: enMeses(2) })
     ];
     e.metas = [
-      { id: 'm-playa', nombre: 'Viaje a la playa', objetivo: 12000, ahorrado: 4300 },
-      { id: 'm-fondo', nombre: 'Fondo de emergencia', objetivo: 30000, ahorrado: 3200 }
+      { id: 'm-playa', nombre: 'Viaje a la playa', objetivo: 12000, ahorrado: 4300, fijo: null },
+      { id: 'm-fondo', nombre: 'Fondo de emergencia', objetivo: 30000, ahorrado: 3200, fijo: null }
     ];
     e.limites = { restaurantes: 1400, hormigas: 1800 };
 
@@ -56,8 +60,8 @@
       const m = H.sumaMeses(mes, n);
       const intenso = n === 0;
       for (const f of e.fijos) for (const fecha of H.analisis.ocurrencias(f, m)) {
-        // Lo que cae hoy se queda pendiente para poder confirmarlo desde el inicio.
-        if (fecha < hoy) pon(fecha, { tipo: f.tipo, monto: f.monto, cat: f.cat, cuenta: f.cuenta, nota: f.nombre, fijo: f.id });
+        // Lo que cae hoy y el gimnasio de este mes quedan pendientes, para que haya algo por confirmar.
+        if (fecha < hoy && !(n === 0 && f.id === 'f-gym')) pon(fecha, { tipo: f.tipo, monto: f.monto, cat: f.cat, cuenta: f.cuenta, nota: f.nombre, fijo: f.id, fijoMes: m });
       }
       if (n !== -1) pon(H.enMes(m, 18), { tipo: 'entrada', monto: entre(1800, 3200, 50), cat: 'freelance', nota: 'Diseño de logo' });
       pon(H.enMes(m, 16), { tipo: 'traspaso', monto: 800, cat: null, destino: 'alcancia', nota: 'Ahorro de la quincena' });

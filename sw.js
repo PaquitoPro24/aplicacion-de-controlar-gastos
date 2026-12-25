@@ -1,5 +1,5 @@
 /* Permite abrir Hormiguita sin conexión. Con internet siempre trae la versión más nueva. */
-const CACHE = 'hormiguita-1';
+const CACHE = 'hormiguita-2';
 const ARCHIVOS = [
   './', 'index.html', 'manifest.webmanifest', 'css/app.css', 'fuentes/lilita-one.woff2', 'fuentes/figtree.woff2',
   'iconos/icono.svg', 'iconos/icono-192.png',

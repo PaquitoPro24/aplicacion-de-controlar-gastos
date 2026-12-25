@@ -1,4 +1,4 @@
-/* Las cinco pantallas. Cada vista devuelve su HTML y, si hace falta, dibuja lo que depende del ancho. */
+/* Las seis pantallas. Cada vista devuelve su HTML y, si hace falta, dibuja lo que depende del ancho. */
 (function (H) {
   'use strict';
   const { esc, icono, dinero } = H;
@@ -7,7 +7,7 @@
   const r0 = (n) => dinero(n, { redondo: true });
 
   // Lo que recuerda la pantalla mientras la aplicación está abierta.
-  H.ui = { mes: H.mesDe(H.hoy()), tipo: 'todo', texto: '', cuenta: '', llaves: {}, camara: null, veces: null, nueva: null, tocada: null };
+  H.ui = { mes: H.mesDe(H.hoy()), tipo: 'todo', texto: '', cuenta: '', llaves: {}, camara: null, veces: null, nueva: null, tocada: null, sellado: null };
 
   // ---------- Piezas ----------
   const selectorMes = () => {
@@ -52,13 +52,16 @@
       ${d.deudaFuera > 0 ? `<p>No incluye los ${r0(d.deudaFuera)} que debes en tarjeta, porque hoy no alcanza para liquidarlos.</p>` : ''}</details>`;
   };
 
-  const pendiente = ({ fijo, fecha }) => {
+  const cuandoToca = ({ fijo, fecha }) => {
     const dif = H.diasEntre(H.hoy(), fecha);
-    const cuando = fijo.tipo === 'entrada'
-      ? (dif < 0 ? `Tocaba el ${H.fechaCorta(fecha)}` : dif === 0 ? 'Te toca hoy' : `Te toca el ${H.fechaCorta(fecha)}`)
-      : (dif < 0 ? `Venció el ${H.fechaCorta(fecha)}` : dif === 0 ? 'Vence hoy' : `Vence el ${H.fechaCorta(fecha)}`);
-    return `<li class="pendiente"><span class="bola ${fijo.tipo}">${icono(H.cat(fijo.cat).icono)}</span>
-      <span class="que"><b>${esc(fijo.nombre)}</b><small class="${dif < 0 ? 'tarde' : ''}">${cuando}, ${dinero(fijo.monto)}</small></span>
+    if (fijo.tipo === 'entrada') return dif < 0 ? `Tocaba el ${H.fechaCorta(fecha)}` : dif === 0 ? 'Te toca hoy' : `Te toca el ${H.fechaCorta(fecha)}`;
+    return dif < 0 ? `Venció el ${H.fechaCorta(fecha)}` : dif === 0 ? 'Vence hoy' : `Vence el ${H.fechaCorta(fecha)}`;
+  };
+  const seAnotaSolo = ({ fijo, fecha }) => Boolean(fijo.auto) && fecha >= fijo.auto && fecha >= H.hoy();
+
+  const pendiente = ({ fijo, fecha }) => {
+    return `<li class="pendiente"><span class="bola ${fijo.tipo}">${icono(H.iconoFijo(fijo))}</span>
+      <span class="que"><b>${esc(fijo.nombre)}</b><small class="${fecha < H.hoy() ? 'tarde' : ''}">${cuandoToca({ fijo, fecha })}, ${fijo.varia ? 'unos ' : ''}${dinero(fijo.monto)}</small></span>
       <button type="button" class="boton chico" data-a="confirma" data-id="${esc(fijo.id)}" data-fecha="${fecha}" aria-label="${fijo.tipo === 'entrada' ? 'Ya me cayó' : 'Ya lo pagué'}: ${esc(fijo.nombre)}">${fijo.tipo === 'entrada' ? 'Ya me cayó' : 'Ya lo pagué'}</button></li>`;
   };
 
@@ -70,7 +73,7 @@
       const diag = A.diagnostico(e, mes, hoy);
       const fuga = diag.find((x) => x.nivel !== 'bien') || diag[0];
       const rapidas = e.perfil.favoritas.length ? e.perfil.favoritas : H.SALIDAS.filter((c) => c.sugerido).slice(0, 4).map((c) => ({ cat: c.id, precio: H.sugerido(c.sugerido) }));
-      const pend = A.pendientes(e, mes).filter((x) => H.diasEntre(hoy, x.fecha) <= 10).slice(0, 5);
+      const pend = A.proximos(e, hoy).filter((x) => H.diasEntre(hoy, x.fecha) <= 10 && !seAnotaSolo(x)).slice(0, 5);
       const ultimos = ordena(e.movs).slice(0, 6);
       const tope = Math.max(p.entradas, p.salidas, 1);
       const est = p.fuente === 'estimado';
@@ -116,10 +119,10 @@
               : `<div class="vacio"><p>Todavía no registras nada. Empieza con lo último que gastaste, aunque sea un café.</p><button type="button" class="boton rosa" data-a="gaste">Registrar mi primer gasto</button></div>`}</section>
         </div>
         <div>
-          <section><h2>Por confirmar</h2>
+          <section><div class="titulo"><h2>Por confirmar</h2>${e.fijos.length ? '<a class="liga" href="#fijos">Ver fijos</a>' : ''}</div>
             ${pend.length ? `<ul class="limpia">${pend.map(pendiente).join('')}</ul>`
-              : `<p class="nota">${e.fijos.length ? 'No tienes pagos ni entradas fijas en los próximos 10 días.' : 'Agrega tu sueldo, tu renta o tus suscripciones y aquí te avisamos cuando toquen.'}</p>`}
-            <button type="button" class="boton chico" data-a="nuevo-fijo">${icono('plus', 16)}Agregar pago o entrada fija</button></section>
+              : `<p class="nota">${e.fijos.length ? 'Nada por confirmar en los próximos 10 días.' : 'Agrega tu sueldo, tu renta o tus suscripciones y aquí te avisamos cuando toquen.'}</p>`}
+            <button type="button" class="boton chico" data-a="nuevo-fijo">${icono('plus', 16)}Agregar un gasto fijo</button></section>
           ${limites.length ? `<section><div class="titulo"><h2>Tus límites</h2><a class="liga" href="#fugas">Ver todos</a></div><ul class="limpia">${limites.map(H.filaLimite).join('')}</ul></section>` : ''}
         </div>
       </div>`;
@@ -311,9 +314,7 @@
     html() {
       const e = H.estado, t = A.totales(e), hoy = H.hoy(), mes = H.mesDe(hoy);
       const ritmo = A.ritmo(e, mes, hoy).mensual;
-      const fijos = (tipo) => e.fijos.filter((f) => f.tipo === tipo);
-      const cuando = (f) => (f.frecuencia === 'mensual' ? `El ${f.dia} de cada mes` : f.frecuencia === 'quincenal' ? 'Cada 15 y fin de mes' : `Cada ${H.DIAS[f.dia % 7]}`);
-      const listaFijos = (lista) => `<div class="movs">${lista.map((f) => `<button type="button" class="mov ${f.tipo}" data-a="edita-fijo" data-id="${esc(f.id)}"><span class="bola ${f.tipo}">${icono(H.cat(f.cat).icono)}</span><span class="que"><b>${esc(f.nombre)}</b><small>${cuando(f)}</small></span><span class="cuanto">${dinero(f.monto)}</span></button>`).join('')}</div>`;
+      const fijo = A.fijoAlMes(e);
       return `<section class="campo rosa-c"><div class="dentro"><header class="cabeza fija"><h1>Tus cuentas</h1><button type="button" class="redondo" data-a="ajustes" aria-label="Ajustes">${icono('settings', 22)}</button></header>${avisoDemo()}
         <dl class="cifras"><div><dt>Tienes</dt><dd>${r0(t.tienes)}</dd></div>${t.debes ? `<div><dt>Debes</dt><dd>${r0(t.debes)}</dd></div><div><dt>Si pagaras todo</dt><dd>${t.tienes < t.debes ? '−' : ''}${r0(Math.abs(t.tienes - t.debes))}</dd></div>` : ''}</dl>
         <div class="tarjetas">${e.cuentas.map((c) => {
@@ -331,12 +332,88 @@
               <div class="acciones">${falta > 0 ? `<button type="button" class="boton chico rosa" data-a="abona" data-id="${esc(m.id)}">Apartar dinero</button>` : ''}<button type="button" class="boton chico" data-a="edita-meta" data-id="${esc(m.id)}">Editar</button></div></li>`;
           }).join('')}</ul>` : '<p class="nota">Un viaje, un fondo de emergencia, un celular. Ponle nombre y monto, y ve apartando para llegar.</p>'}
           <button type="button" class="boton chico" data-a="edita-meta">${icono('plus', 16)}Agregar una meta</button></section>
-        <section><h2>Entradas y pagos fijos</h2>
-          ${e.fijos.length ? '' : '<p class="nota">Lo que se repite cada mes: sueldo, renta, luz, suscripciones. Te avisamos cuando toque.</p>'}
-          ${fijos('entrada').length ? `<h3>Te entra</h3>${listaFijos(fijos('entrada'))}` : ''}
-          ${fijos('salida').length ? `<h3>Te toca pagar</h3>${listaFijos(fijos('salida'))}` : ''}
-          <button type="button" class="boton chico" data-a="nuevo-fijo">${icono('plus', 16)}Agregar pago o entrada fija</button></section>
+        <section><h2>Gastos fijos</h2>
+          <p>${fijo ? `Cada mes salen de estas cuentas <b>${r0(fijo)}</b> en ${H.plural(e.fijos.filter((f) => f.tipo === 'salida').length, 'gasto fijo', 'gastos fijos')}.` : 'Renta, luz, internet, suscripciones: lo que pagas siempre va en su propia sección.'}</p>
+          <a class="boton chico" href="#fijos">${icono('calendar-check', 16)}${fijo ? 'Ver mis gastos fijos' : 'Agregar mis gastos fijos'}</a></section>
       </div>`;
     }
+  };
+
+  // ---------- Fijos ----------
+  // El refrigerador: cada recibo del mes pegado con su imán. Al pagarlo se le pone el sello.
+  const cadaCuando = (f) => ({
+    mensual: `El ${f.dia > 30 ? 'último día' : f.dia || 1} de cada mes`, quincenal: 'Cada 15 y fin de mes', semanal: `Cada ${H.DIAS[f.dia % 7]}`,
+    bimestral: 'Cada dos meses', anual: 'Una vez al año'
+  })[f.frecuencia];
+
+  const recibo = (r) => {
+    const { fijo: f, estado, fecha } = r;
+    const pagado = estado === 'pagado', solo = !pagado && seAnotaSolo(r);
+    const detalle = pagado ? `El ${H.fechaCorta(fecha)}` : solo ? `El ${H.fechaCorta(fecha)}` : cuandoToca(r);
+    return `<li class="recibo ${estado}${pagado && r.mov === H.ui.sellado?.mov ? ' recien' : ''}"><span class="iman">${icono(H.iconoFijo(f), 20)}</span>
+      <button type="button" class="papel" ${pagado ? `id="r-${esc(r.mov)}" data-a="edita" data-id="${esc(r.mov)}"` : `data-a="paga" data-id="${esc(f.id)}" data-fecha="${fecha}"`}>
+        <span class="r-nombre">${esc(f.nombre)}</span><b>${!pagado && f.varia ? '<small>unos</small> ' : ''}${dinero(r.monto, { redondo: true })}</b><span class="r-fecha">${detalle}</span></button>
+      ${pagado ? '<span class="sello-p">Pagado</span>' : solo ? `<span class="r-solo">${icono('repeat', 15)}Se anota solo</span>`
+        : `<button type="button" class="boton chico rosa" data-a="confirma" data-id="${esc(f.id)}" data-fecha="${fecha}" aria-label="Ya lo pagué: ${esc(f.nombre)}">Ya lo pagué</button>`}</li>`;
+  };
+
+  // Opciones comunes que todavía no están en la lista.
+  const porAgregar = () => {
+    const ya = new Set(H.estado.fijos.map((f) => H.sinAcentos(f.nombre)));
+    return H.FIJOS_COMUNES.filter((c) => !ya.has(H.sinAcentos(c.nombre)));
+  };
+  const deUnToque = () => `<div class="fichas">${porAgregar().map((c) => `<button type="button" class="ficha" data-a="nuevo-fijo" data-comun="${c.id}">${icono(c.icono, 18)}${esc(c.nombre)}</button>`).join('')}
+    <button type="button" class="ficha" data-a="nuevo-fijo">${icono('plus', 18)}Otro</button></div>`;
+
+  V.fijos = {
+    html() {
+      const e = H.estado, hoy = H.hoy(), mes = H.mesDe(hoy);
+      const gastos = e.fijos.filter((f) => f.tipo === 'salida'), entradas = e.fijos.filter((f) => f.tipo === 'entrada');
+      const recibos = A.recibos(e, hoy);
+      // El que se acaba de pagar se queda en su lugar para que se vea el sello.
+      const s = H.ui.sellado, i = s ? recibos.findIndex((r) => r.mov === s.mov) : -1;
+      if (i >= 0 && s.lugar >= 0) recibos.splice(s.lugar, 0, ...recibos.splice(i, 1));
+      const delMes = recibos.filter((r) => r.estado === 'pagado' || H.mesDe(r.fecha) <= mes);
+      const total = A.suma(delMes, (r) => r.monto), pagado = A.suma(delMes.filter((r) => r.estado === 'pagado'), (r) => r.monto);
+      const falta = total - pagado, sigue = recibos.find((r) => r.estado !== 'pagado');
+      const alMes = A.fijoAlMes(e), entra = A.panorama(e, mes, hoy).entradas;
+      const tarde = delMes.filter((r) => r.estado === 'tarde').length;
+      const titulo = !gastos.length ? '¿Qué pagas siempre?' : falta ? `Te faltan ${r0(falta)} por pagar este mes` : total ? `Ya pagaste todo lo fijo de ${H.nombreMes(mes, false)}` : 'Este mes no te toca pagar nada fijo';
+      const parte = entra ? Math.round((alMes / entra) * 100) : 0;
+      const sub = !gastos.length ? 'La renta, la luz, el internet, el gimnasio. Elígelos una vez y cada mes te avisamos cuáles tocan y cuáles ya pagaste.'
+        : `Tus gastos fijos suman <b>${r0(alMes)} al mes</b>${parte ? (parte <= 100 ? `: de cada ${H.simbolo()}100 que te entran, ${H.simbolo()}${parte} ya tienen dueño.` : ', más de lo que te entra.') : '.'}`;
+      const sorpresas = A.sorpresas(e, hoy);
+      const orden = [...gastos].sort((a, b) => b.monto * A.vecesAlMes(b) - a.monto * A.vecesAlMes(a));
+      const mayor = orden[0] ? orden[0].monto * A.vecesAlMes(orden[0]) : 1;
+
+      return `<section class="campo morado-c"><div class="dentro"><header class="cabeza"><h1>${titulo}</h1>
+          ${gastos.length ? `<button type="button" class="boton sol-b" data-a="nuevo-fijo">${icono('plus', 18)}Agregar</button>` : ''}</header>${avisoDemo()}
+          <p class="entrada-t">${sub}</p>
+          ${total ? `<div class="avance-p"><p><b>${r0(pagado)}</b> de ${r0(total)} pagados${tarde ? `, <b>${H.plural(tarde, 'vencido', 'vencidos')}</b>` : ''}</p>${H.graficas.medidor(pagado / total)}</div>` : ''}
+          ${!falta && total && sigue ? `<p class="nota">Lo siguiente es ${esc(sigue.fijo.nombre)}, el ${H.fechaCorta(sigue.fecha)}.</p>` : ''}
+          ${gastos.length ? (recibos.length ? `<div class="refri"><ul class="recibos">${recibos.map(recibo).join('')}</ul></div>` : '') : deUnToque()}
+        </div></section>
+      <div class="dentro dos">
+        <div>
+          ${gastos.length ? `<section><h2>¿Cuál pesa más al mes?</h2><ul class="limpia fijos">${orden.map((f) => {
+            const m = f.monto * A.vecesAlMes(f), prox = A.proximaFecha(e, f, hoy);
+            const marcas = [f.auto ? 'se anota solo' : '', f.varia ? 'el monto cambia' : ''].filter(Boolean).join(', ');
+            return `<li><button type="button" class="fijo-f" data-a="edita-fijo" data-id="${esc(f.id)}"><span class="bola salida">${icono(H.iconoFijo(f))}</span>
+              <span class="que"><b>${esc(f.nombre)}</b><small>${cadaCuando(f)}${marcas ? `, ${marcas}` : ''}</small>${prox ? `<small>Próximo: ${H.fechaCorta(prox)}</small>` : ''}</span>
+              <span class="cuanto">${r0(m)}${f.frecuencia === 'mensual' ? '' : `<small>${dinero(f.monto)} cada vez</small>`}</span><i style="width:${(m / mayor * 100).toFixed(1)}%"></i></button></li>`;
+          }).join('')}</ul></section>` : ''}
+        </div><div>
+          ${sorpresas.length ? `<section><h2>Que no te agarren de sorpresa</h2><p class="nota">No se pagan cada mes, por eso se olvidan. Si apartas un poco, el dinero ya va a estar listo.</p>
+            <ul class="limpia diag">${sorpresas.map((x) => `<li><h3>${esc(x.fijo.nombre)}: ${r0(x.fijo.monto)} el ${H.fechaCorta(x.fecha)}</h3>
+              <p>${x.meta ? `Llevas ${r0(x.meta.ahorrado)} apartados. ` : ''}${x.aparta ? (x.meses > 1 ? `Aparta <b>${r0(x.aparta)} al mes</b> y llegas completo.` : `Ya casi toca: ten listos <b>${r0(x.aparta)}</b>.`) : 'Ya lo tienes listo.'}</p>
+              ${x.aparta ? `<button type="button" class="boton chico" data-a="aparta-fijo" data-id="${esc(x.fijo.id)}">${icono('piggy-bank', 16)}Apartar dinero</button>` : ''}</li>`).join('')}</ul></section>` : ''}
+          ${gastos.length ? `<section><h2>¿Te falta alguno?</h2><p class="nota">Tócalo, pon cuánto pagas y listo.</p>${deUnToque()}</section>` : ''}
+          <section><h2>Entradas fijas</h2>${entradas.length ? `<div class="movs">${entradas.map((f) => `<button type="button" class="mov entrada" data-a="edita-fijo" data-id="${esc(f.id)}"><span class="bola entrada">${icono(H.iconoFijo(f))}</span><span class="que"><b>${esc(f.nombre)}</b><small>${cadaCuando(f)}</small></span><span class="cuanto">+${dinero(f.monto)}</span></button>`).join('')}</div>`
+            : '<p class="nota">Tu sueldo, una beca, una renta que cobras. Sirven para saber cuánto puedes gastar hasta que te caiga lo siguiente.</p>'}
+            <button type="button" class="boton chico" data-a="nuevo-fijo" data-tipo="entrada">${icono('plus', 16)}Agregar una entrada fija</button></section>
+        </div>
+      </div>`;
+    },
+    dibuja() { H.ui.sellado = null; }
   };
 })(globalThis.H ??= {});

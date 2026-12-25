@@ -3,7 +3,7 @@
   'use strict';
 
   // grupo: 'necesidad' (lo de cajón), 'gusto' (lo que disfrutas), 'hormiga' (lo chiquito que se repite)
-  // fijo: suele pagarse una vez al mes y se ofrece como pago fijo
+  // fijo: se paga cada cierto tiempo; se elige aparte, en los gastos fijos
   // sugerido: precio de una compra típica, en pesos mexicanos
   H.SALIDAS = [
     { id: 'vivienda', nombre: 'Renta o hipoteca', corto: 'Casa', icono: 'house', grupo: 'necesidad', fijo: true, dia: 1 },
@@ -15,6 +15,7 @@
     { id: 'educacion', nombre: 'Escuela y cursos', corto: 'Escuela', icono: 'book-open', grupo: 'necesidad', fijo: true, dia: 5 },
     { id: 'familia', nombre: 'Hijos y familia', corto: 'Familia', icono: 'baby', grupo: 'necesidad' },
     { id: 'mascotas', nombre: 'Mascotas', corto: 'Mascotas', icono: 'paw-print', grupo: 'necesidad' },
+    { id: 'seguros', nombre: 'Seguros e impuestos', corto: 'Seguros', icono: 'shield-check', grupo: 'necesidad', fijo: true, dia: 1 },
     { id: 'deudas', nombre: 'Deudas y créditos', corto: 'Deudas', icono: 'landmark', grupo: 'necesidad', fijo: true, dia: 15 },
     { id: 'otros', nombre: 'Otros gastos', corto: 'Otros', icono: 'ellipsis', grupo: 'gusto' },
 
@@ -62,7 +63,26 @@
     inversion: { nombre: 'Inversión', icono: 'trending-up' }
   };
 
-  H.FRECUENCIAS = { mensual: 'Cada mes', quincenal: 'Cada quincena', semanal: 'Cada semana' };
+  H.FRECUENCIAS = { mensual: 'Cada mes', quincenal: 'Cada quincena', semanal: 'Cada semana', bimestral: 'Cada dos meses', anual: 'Cada año' };
+
+  // Gastos fijos comunes para agregar con un toque.
+  // varia: el monto cambia en cada recibo. auto: se cobra solo a la tarjeta.
+  H.FIJOS_COMUNES = [
+    { id: 'renta', nombre: 'Renta', cat: 'vivienda', icono: 'house', frecuencia: 'mensual', dia: 1 },
+    { id: 'luz', nombre: 'Luz', cat: 'servicios', icono: 'zap', frecuencia: 'bimestral', dia: 10, varia: true },
+    { id: 'agua', nombre: 'Agua', cat: 'servicios', icono: 'droplets', frecuencia: 'bimestral', dia: 10, varia: true },
+    { id: 'gas', nombre: 'Gas', cat: 'servicios', icono: 'flame', frecuencia: 'mensual', dia: 10, varia: true },
+    { id: 'internet', nombre: 'Internet', cat: 'internet', icono: 'wifi', frecuencia: 'mensual', dia: 12 },
+    { id: 'celular', nombre: 'Celular', cat: 'internet', icono: 'smartphone', frecuencia: 'mensual', dia: 5 },
+    { id: 'series', nombre: 'Películas y series', cat: 'suscripciones', icono: 'tv', frecuencia: 'mensual', dia: 8, auto: true },
+    { id: 'musica', nombre: 'Música', cat: 'suscripciones', icono: 'music', frecuencia: 'mensual', dia: 8, auto: true },
+    { id: 'gimnasio', nombre: 'Gimnasio', cat: 'suscripciones', icono: 'dumbbell', frecuencia: 'mensual', dia: 1 },
+    { id: 'escuela', nombre: 'Escuela', cat: 'educacion', icono: 'book-open', frecuencia: 'mensual', dia: 5 },
+    { id: 'credito', nombre: 'Crédito o préstamo', cat: 'deudas', icono: 'landmark', frecuencia: 'mensual', dia: 15 },
+    { id: 'seguro', nombre: 'Seguro', cat: 'seguros', icono: 'shield-check', frecuencia: 'anual', dia: 1 },
+    { id: 'impuestos', nombre: 'Impuestos de casa o auto', cat: 'seguros', icono: 'receipt', frecuencia: 'anual', dia: 15 },
+    { id: 'apoyo', nombre: 'Apoyo a mi familia', cat: 'familia', icono: 'users', frecuencia: 'quincenal', dia: 15 }
+  ];
   H.GRUPOS = { necesidad: 'Necesario', gusto: 'Gustos', hormiga: 'Hormigas' };
 
   const indice = new Map([...H.SALIDAS, ...H.ENTRADAS].map((c) => [c.id, c]));

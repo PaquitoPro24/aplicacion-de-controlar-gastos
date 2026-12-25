@@ -102,28 +102,100 @@
     if (f.frecuencia === 'semanal') {
       return Array.from({ length: H.diasDelMes(mes) }, (_, i) => H.enMes(mes, i + 1)).filter((t) => H.diaSemana(t) === f.dia);
     }
+    const numero = Number(mes.slice(5, 7));
+    if (f.frecuencia === 'bimestral' && (numero - f.ancla) % 2) return [];
+    if (f.frecuencia === 'anual' && numero !== f.ancla) return [];
     return [H.enMes(mes, f.dia || 1)];
   };
+
+  // Mes al que corresponde un pago: puede hacerse antes o después de que cambie el mes.
+  A.periodo = (m) => m.fijoMes || H.mesDe(m.fecha);
+
+  A.idAuto = (f, fecha) => `auto-${f.id}-${fecha}`;
 
   A.pendientes = (e, mes) => {
     const lista = [];
     for (const f of e.fijos) {
       const fechas = A.ocurrencias(f, mes).filter((t) => t >= (f.desde || e.perfil.desde || '0000'));
-      const hechos = e.movs.filter((m) => m.fijo === f.id && H.mesDe(m.fecha) === mes).length + (f.omitidos?.[mes] || 0);
-      for (const fecha of fechas.slice(hechos)) lista.push({ fijo: f, fecha });
+      const pagos = e.movs.filter((m) => m.fijo === f.id && A.periodo(m) === mes);
+      // Un cobro automático lleva su fecha en el id; los demás pagos cubren lo más antiguo.
+      const solos = new Set(pagos.map((m) => m.id));
+      const faltan = fechas.filter((t) => !solos.has(A.idAuto(f, t)));
+      const hechos = pagos.length - (fechas.length - faltan.length) + (f.omitidos?.[mes] || 0);
+      for (const fecha of faltan.slice(hechos)) lista.push({ fijo: f, fecha });
     }
     return lista.sort((a, b) => a.fecha.localeCompare(b.fecha));
+  };
+
+  // Lo que está por confirmarse alrededor de hoy: lo vencido del mes pasado en los
+  // últimos 10 días, todo lo de este mes y lo del que sigue.
+  A.proximos = (e, hoy = H.hoy()) => {
+    const mes = H.mesDe(hoy);
+    const vencido = A.pendientes(e, H.sumaMeses(mes, -1)).filter((p) => H.diasEntre(p.fecha, hoy) <= 10);
+    return [...vencido, ...A.pendientes(e, mes), ...A.pendientes(e, H.sumaMeses(mes, 1))];
+  };
+
+  A.proximaFecha = (e, f, hoy = H.hoy()) => {
+    for (let n = 0; n <= 12; n++) {
+      const p = A.pendientes({ ...e, fijos: [f] }, H.sumaMeses(H.mesDe(hoy), n))[0];
+      if (p) return p.fecha;
+    }
+    return null;
+  };
+
+  // Recibos del mes: cada gasto fijo con su estado. Lo que falta va primero.
+  A.recibos = (e, hoy = H.hoy()) => {
+    const mes = H.mesDe(hoy);
+    const gastos = e.fijos.filter((f) => f.tipo === 'salida');
+    const faltan = A.proximos(e, hoy).filter((p) => p.fijo.tipo === 'salida' && (H.mesDe(p.fecha) <= mes || H.diasEntre(hoy, p.fecha) <= 10))
+      .map((p) => ({ ...p, monto: p.fijo.monto, estado: p.fecha < hoy ? 'tarde' : 'pendiente' }));
+    const pagados = gastos.flatMap((f) => e.movs.filter((m) => m.fijo === f.id && (H.mesDe(m.fecha) === mes || A.periodo(m) === mes))
+      .map((m) => ({ fijo: f, fecha: m.fecha, monto: m.monto, estado: 'pagado', mov: m.id })))
+      .sort((a, b) => b.fecha.localeCompare(a.fecha));
+    return [...faltan, ...pagados];
+  };
+
+  // Lo que no se paga cada mes agarra de sorpresa: cuánto apartar para que ya esté listo.
+  A.sorpresas = (e, hoy = H.hoy()) => e.fijos.filter((f) => f.tipo === 'salida' && ['bimestral', 'anual'].includes(f.frecuencia)).map((f) => {
+    const fecha = A.proximaFecha(e, f, hoy);
+    const meta = e.metas.find((m) => m.fijo === f.id) || null;
+    const meses = fecha ? Math.max(1, Math.round(H.diasEntre(hoy, fecha) / 30.4)) : 1;
+    return { fijo: f, fecha, meta, meses, aparta: Math.ceil(Math.max(0, f.monto - (meta?.ahorrado || 0)) / meses) };
+  }).filter((s) => s.fecha).sort((a, b) => a.fecha.localeCompare(b.fecha));
+
+  // Costo mensual de lo fijo: lo anual y lo bimestral se reparte entre sus meses.
+  A.fijoAlMes = (e, tipo = 'salida') => suma(e.fijos.filter((f) => f.tipo === tipo), (f) => f.monto * A.vecesAlMes(f));
+
+  // Cobros automáticos que ya tocaban. El id fijo evita anotar dos veces el mismo
+  // aunque la app se abra en dos dispositivos.
+  A.automaticos = (e, hoy = H.hoy()) => {
+    const nuevos = [];
+    const existe = new Set(e.movs.map((m) => m.id));
+    for (const f of e.fijos) {
+      if (!f.auto || !e.cuentas.some((c) => c.id === f.cuenta)) continue;
+      const meses = Math.min(12, Math.max(0, Math.round(H.diasEntre(`${H.mesDe(f.auto)}-01`, `${H.mesDe(hoy)}-01`) / 30.4)));
+      for (let n = -meses; n <= 0; n++) {
+        const mes = H.sumaMeses(H.mesDe(hoy), n);
+        for (const { fecha } of A.pendientes({ ...e, fijos: [f] }, mes)) {
+          const id = A.idAuto(f, fecha);
+          if (fecha >= f.auto && fecha <= hoy && !existe.has(id)) nuevos.push({ id, tipo: f.tipo, monto: f.monto, cat: f.cat, cuenta: f.cuenta, nota: f.nombre, fecha, fijo: f.id, fijoMes: mes });
+        }
+      }
+    }
+    return nuevos;
   };
 
   // Cuánto se puede gastar al día sin quedarse corto antes de la próxima entrada.
   A.alDia = (e, hoy = H.hoy()) => {
     const mes = H.mesDe(hoy);
-    const proximos = [...A.pendientes(e, mes), ...A.pendientes(e, H.sumaMeses(mes, 1))];
+    const proximos = A.proximos(e, hoy);
     const entrada = proximos.find((p) => p.fijo.tipo === 'entrada' && p.fecha > hoy);
     const finDeMes = H.enMes(H.sumaMeses(mes, 1), 1);
     const hasta = entrada ? entrada.fecha : finDeMes;
     const dias = Math.max(1, H.diasEntre(hoy, hasta));
-    const porPagar = suma(proximos.filter((p) => p.fijo.tipo === 'salida' && p.fecha < hasta), (p) => p.fijo.monto);
+    // Si ya se apartó para un pago, ese dinero se descuenta como meta y no dos veces.
+    const listo = (f) => e.metas.find((m) => m.fijo === f.id)?.ahorrado || 0;
+    const porPagar = suma(proximos.filter((p) => p.fijo.tipo === 'salida' && p.fecha < hasta), (p) => Math.max(0, p.fijo.monto - listo(p.fijo)));
     const t = A.totales(e);
     const metas = Math.max(0, t.apartado - t.guardado); // lo apartado que vive en cuentas de diario
     // La tarjeta se descuenta completa si alcanza para liquidarla; si no, se avisa aparte.
@@ -303,7 +375,13 @@
     if (suscripciones.length >= 3) {
       const total = suma(suscripciones, (f) => f.monto * A.vecesAlMes(f));
       agrega('suscripciones', 'aviso', `Pagas ${suscripciones.length} suscripciones`,
-        `${H.enLista(suscripciones.map((f) => f.nombre))}: ${$(total)} al mes, ${$(total * 12)} al año. ¿Las usas todas?`, total, { texto: 'Revisarlas', ir: 'cuentas' });
+        `${H.enLista(suscripciones.map((f) => f.nombre))}: ${$(total)} al mes, ${$(total * 12)} al año. ¿Las usas todas?`, total, { texto: 'Revisarlas', ir: 'fijos' });
+    }
+
+    const fijo = A.fijoAlMes(e);
+    if (p.entradas && fijo > p.entradas * 0.5) {
+      agrega('fijos', 'aviso', `Tus gastos fijos ocupan ${pct100(fijo / p.entradas)} de lo que entra`,
+        `Son ${$(fijo)} al mes que ya están comprometidos. Bajar uno solo, como el internet o un seguro, te ayuda todos los meses.`, fijo - p.entradas * 0.5, { texto: 'Ver gastos fijos', ir: 'fijos' });
     }
 
     for (const c of e.cuentas) {
@@ -328,5 +406,5 @@
     return D.sort((a, b) => ORDEN[a.nivel] - ORDEN[b.nivel] || b.monto - a.monto);
   };
 
-  A.vecesAlMes = (f) => ({ quincenal: 2, semanal: 52 / 12 })[f.frecuencia] || 1;
+  A.vecesAlMes = (f) => ({ quincenal: 2, semanal: 52 / 12, bimestral: 1 / 2, anual: 1 / 12 })[f.frecuencia] || 1;
 })(globalThis.H ??= {});

@@ -4,12 +4,13 @@ Aplicación para controlar tus gastos y descubrir por dónde se te va el dinero.
 
 ## Qué hace
 
-- **Primera vez.** Eliges de una lista tus entradas (sueldo, ventas, beca…), tus salidas (renta, súper, suscripciones…), tus gastos hormiga y tus cuentas. Con eso ya te da un primer resultado.
+- **Primera vez.** Eliges de una lista tus entradas (sueldo, ventas, beca…), tus gastos fijos (renta, luz, internet, seguros…), lo demás en que gastas, tus gastos hormiga y tus cuentas. Con eso ya te da un primer resultado.
 - **Inicio.** Cuánto tienes, cuánto debes y cuánto puedes gastar al día hasta tu próxima entrada. Las hormigas que caminan cargan tus gastos chiquitos: tócalas para ver cuál es. Tus compras de siempre se anotan con un toque.
 - **Movimientos.** Todo lo que entró, salió o cambió de cuenta, con búsqueda y filtros.
 - **Hormigas.** Un hormiguero donde cada cámara es un tipo de gasto hormiga; a más dinero, más grande. Incluye un simulador de cuánto ahorras si le bajas y un calendario de los días que más se repiten.
+- **Fijos.** Los recibos del mes pegados en un refrigerador: cuáles tocan, cuáles vencieron y cuáles ya pagaste, con sello incluido. Acepta pagos semanales, quincenales, mensuales, cada dos meses y anuales. Si el monto cambia, como la luz, te pregunta cuánto fue; si se cobra solo, como una suscripción, lo anota el día que toca. Para lo que se paga pocas veces te dice cuánto apartar al mes.
 - **Fugas.** Explica cuál es el problema más grande del mes y lo dibuja como un tinaco: arrastra cada llave para cerrarla y mira cuánto dinero recuperas. También compara contra tus meses anteriores y revisa suscripciones, tarjeta de crédito, fines de semana y días de pago.
-- **Cuentas.** Efectivo, débito, crédito, ahorro e inversión; metas de ahorro; entradas y pagos fijos con recordatorio de lo que falta confirmar.
+- **Cuentas.** Efectivo, débito, crédito, ahorro e inversión; metas de ahorro.
 
 En **Ajustes** cambias la moneda, defines desde qué monto un gusto cuenta como hormiga, descargas una copia de tus datos, la restauras o la exportas para Excel.
 
@@ -29,8 +30,8 @@ HTML, CSS y JavaScript sin dependencias ni compilación.
 
 | Archivo | Qué contiene |
 | --- | --- |
-| `js/catalogo.js` | Categorías, tipos de entrada y tipos de cuenta |
-| `js/analisis.js` | Saldos, hormigas, pendientes y diagnóstico (funciones puras) |
+| `js/catalogo.js` | Categorías, gastos fijos comunes, tipos de entrada y tipos de cuenta |
+| `js/analisis.js` | Saldos, hormigas, gastos fijos y diagnóstico (funciones puras) |
 | `js/datos.js` | Estado, guardado, deshacer y exportación |
 | `js/vistas.js`, `js/formularios.js`, `js/bienvenida.js` | Pantallas, hojas de captura y registro inicial |
 | `js/hormigas.js`, `js/graficas.js` | Dibujos y gráficas |

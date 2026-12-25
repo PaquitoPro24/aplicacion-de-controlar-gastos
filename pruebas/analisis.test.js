@@ -17,8 +17,8 @@ const estado = (cambios = {}) => {
   return Object.assign(e, cambios);
 };
 let n = 0;
-const mov = (tipo, monto, cat, fecha, mas = {}) => ({ id: `m${++n}`, tipo, monto, cat, cuenta: 'c', destino: null, nota: '', fecha, hormiga: null, fijo: null, creado: n, ...mas });
-const fijo = (mas) => ({ id: 'f', tipo: 'salida', nombre: 'Renta', cat: 'vivienda', monto: 300, frecuencia: 'mensual', dia: 25, cuenta: 'c', desde: null, omitidos: {}, ...mas });
+const mov = (tipo, monto, cat, fecha, mas = {}) => ({ id: `m${++n}`, tipo, monto, cat, cuenta: 'c', destino: null, nota: '', fecha, hormiga: null, fijo: null, fijoMes: null, creado: n, ...mas });
+const fijo = (mas) => ({ id: 'f', tipo: 'salida', nombre: 'Renta', cat: 'vivienda', monto: 300, frecuencia: 'mensual', dia: 25, cuenta: 'c', desde: null, ancla: 1, auto: null, varia: false, icono: null, omitidos: {}, ...mas });
 
 test('lee montos escritos de distintas formas', () => {
   const casos = { '1,234.50': 1234.5, '1.234,50': 1234.5, '$ 80': 80, '80,5': 80.5, '80.5': 80.5, '1,500': 1500, '1.500': 1500, '1,234,567': 1234567, '': 0, 'abc': 0 };
@@ -72,6 +72,60 @@ test('los pagos fijos quedan pendientes hasta registrarlos u omitirlos', () => {
   e.fijos[0].omitidos['2026-03'] = 1;
   assert.deepEqual(A.pendientes(e, '2026-03').map((p) => p.fecha), ['2026-03-31']);
   assert.equal(A.ocurrencias(fijo({ frecuencia: 'semanal', dia: 5 }), '2026-03').length, 4);
+});
+
+test('lo bimestral y lo anual solo aparece en su mes', () => {
+  const meses = Array.from({ length: 14 }, (_, i) => H.sumaMeses('2026-01', i));
+  const caen = (f) => meses.filter((m) => A.ocurrencias(f, m).length).map((m) => m.slice(2));
+  assert.deepEqual(caen(fijo({ frecuencia: 'bimestral', ancla: 3 })), ['26-01', '26-03', '26-05', '26-07', '26-09', '26-11', '27-01']);
+  assert.deepEqual(caen(fijo({ frecuencia: 'anual', ancla: 2 })), ['26-02', '27-02']);
+  const e = estado({ fijos: [fijo({ monto: 1200, frecuencia: 'anual', ancla: 5 }), fijo({ id: 'g', monto: 100, frecuencia: 'bimestral', ancla: 3 })] });
+  assert.equal(A.fijoAlMes(e), 150); // 1200/12 + 100/2
+  assert.equal(A.proximaFecha(e, e.fijos[0], HOY), '2026-05-25');
+});
+
+test('un pago adelantado o atrasado cuenta para el mes que le toca', () => {
+  const e = estado({ fijos: [fijo({ dia: 1 })], movs: [mov('salida', 300, 'vivienda', '2026-03-30', { fijo: 'f', fijoMes: '2026-04' })] });
+  assert.equal(A.pendientes(e, '2026-03').length, 1);
+  assert.equal(A.pendientes(e, '2026-04').length, 0);
+  // lo vencido a fin de mes sigue visible al empezar el siguiente, pero no para siempre
+  const tarde = estado({ fijos: [fijo({ dia: 28 })] });
+  assert.equal(A.proximos(tarde, '2026-04-02')[0].fecha, '2026-03-28');
+  assert.equal(A.proximos(tarde, '2026-04-20')[0].fecha, '2026-04-28');
+});
+
+test('los recibos separan lo vencido, lo que viene y lo pagado', () => {
+  const e = estado({ fijos: [fijo({ id: 'a', dia: 5 }), fijo({ id: 'b', dia: 25 }), fijo({ id: 'p', dia: 2 }), fijo({ id: 's', tipo: 'entrada', cat: 'sueldo', dia: 28 })],
+    movs: [mov('salida', 310, 'vivienda', '2026-03-03', { fijo: 'p', fijoMes: '2026-03' })] });
+  assert.deepEqual(A.recibos(e, HOY).map((r) => [r.fijo.id, r.estado, r.monto]), [['a', 'tarde', 300], ['b', 'pendiente', 300], ['p', 'pagado', 310]]);
+});
+
+test('los cobros automáticos se anotan una sola vez y desde que se activaron', () => {
+  const e = estado({ fijos: [fijo({ dia: 10, auto: '2026-01-15' }), fijo({ id: 'm', dia: 10 })] });
+  const nuevos = A.automaticos(e, HOY);
+  assert.deepEqual(nuevos.map((m) => m.fecha), ['2026-02-10', '2026-03-10']);
+  e.movs.push(...nuevos.map((m) => H.nuevoMov(m)));
+  assert.deepEqual(A.automaticos(e, HOY), []);
+  // lo anterior a la activación sigue pendiente aunque después se anote solo
+  const semanal = estado({ fijos: [fijo({ frecuencia: 'semanal', dia: 1, auto: '2026-03-08' })] });
+  semanal.movs.push(...A.automaticos(semanal, HOY).map((m) => H.nuevoMov(m)));
+  assert.equal(A.pendientes(semanal, '2026-03')[0].fecha, '2026-03-02');
+  assert.equal(A.automaticos(e, '2026-04-10').length, 1);
+  assert.deepEqual(A.automaticos({ ...e, movs: [], cuentas: [] }, HOY), []);
+});
+
+test('apartar para un pago lejano: cuánto al mes, y no se descuenta dos veces', () => {
+  const e = estado({ fijos: [fijo({ id: 's', monto: 1200, frecuencia: 'anual', ancla: 6, dia: 15 }), fijo({ id: 'r' })] });
+  const [s, ...mas] = A.sorpresas(e, HOY);
+  assert.equal(mas.length, 0);
+  assert.deepEqual([s.fecha, s.meses, s.aparta], ['2026-06-15', 3, 400]);
+  e.metas = [{ id: 'x', nombre: 'Seguro', objetivo: 1200, ahorrado: 300, fijo: 's' }];
+  assert.equal(A.sorpresas(e, HOY)[0].aparta, 300);
+  const f = estado({ fijos: [fijo({ id: 'r', monto: 300, dia: 25 })] });
+  f.cuentas = f.cuentas.filter((c) => c.tipo !== 'ahorro'); // lo apartado vive en la cartera
+  const antes = A.alDia(f, HOY).libre;
+  f.metas = [{ id: 'x', nombre: 'Renta', objetivo: 300, ahorrado: 200, fijo: 'r' }];
+  assert.equal(A.alDia(f, HOY).libre, antes);
 });
 
 test('no pide pagos anteriores al día en que se empezó a usar', () => {
@@ -154,6 +208,11 @@ test('sanear descarta basura y conserva lo válido', () => {
   assert.equal(s.movs.length, 1);
   assert.deepEqual(s.limites, { cafe: 100 });
   assert.deepEqual(H.sanea(null).movs, []);
+});
+
+test('sanear completa los fijos guardados con una versión anterior', () => {
+  const s = H.sanea({ perfil: { listo: true, desde: '2026-02-10' }, fijos: [{ id: 'f', tipo: 'salida', nombre: 'Renta', cat: 'vivienda', monto: 5, frecuencia: 'mensual', dia: 3, cuenta: 'c', desde: '2026-02-10', omitidos: {} }] });
+  assert.deepEqual([s.fijos[0].ancla, s.fijos[0].auto, s.fijos[0].varia, s.fijos[0].icono], [2, null, false, null]);
 });
 
 test('sanear no altera un estado correcto', () => {

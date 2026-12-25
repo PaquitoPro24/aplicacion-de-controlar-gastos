@@ -54,6 +54,7 @@
     const editando = Boolean(inicial.id);
     const b = editando ? { ...inicial } : H.nuevoMov({ cat: null, ...inicial, id: null });
     let marcada = editando && b.hormiga !== null ? b.hormiga : null; // null: decide la regla
+    let atada = null; // si la persona ya dijo que es (o no es) un pago fijo: { clave, si }
 
     const lee = () => {
       b.monto = H.leeMonto(campo('f-monto').value);
@@ -64,11 +65,30 @@
       b.destino = b.tipo === 'traspaso' ? elegido('destino') || b.destino : null;
     };
     const automatica = () => A.esHormiga(H.estado, { ...b, hormiga: null });
-    const refrescaHormiga = () => {
-      const caja = campo('f-hormiga');
-      if (!caja) return;
+    // ¿Este movimiento es un pago fijo que está por confirmarse? Así no se cuenta dos veces.
+    const esperado = () => (editando || b.fijo || b.tipo === 'traspaso' || !b.cat ? null
+      : A.proximos(H.estado).filter((p) => p.fijo.tipo === b.tipo && p.fijo.cat === b.cat && H.diasEntre(H.hoy(), p.fecha) <= 10)
+        .sort((x, y) => Math.abs(x.fijo.monto - b.monto) - Math.abs(y.fijo.monto - b.monto))[0] || null);
+    const esFijo = () => {
+      const p = esperado(), clave = p ? p.fijo.id : 'nuevo';
+      if (atada?.clave === clave) return atada.si;
+      return Boolean(p) && b.monto > 0 && Math.abs(p.fijo.monto - b.monto) <= p.fijo.monto * (p.fijo.varia ? 0.5 : 0.1);
+    };
+    const refresca = () => {
       lee();
-      caja.checked = marcada ?? (Boolean(b.cat) && b.monto > 0 && automatica());
+      const fijo = campo('f-fijo'), hormiga = campo('f-hormiga');
+      if (fijo) {
+        const p = esperado();
+        fijo.checked = esFijo();
+        campo('fijo-t').textContent = p ? `Es el pago de “${p.fijo.nombre}”` : b.tipo === 'entrada' ? 'Me llega cada mes' : 'Lo pago cada mes';
+        campo('fijo-d').textContent = p ? 'Queda pagado en tus gastos fijos' : b.tipo === 'entrada' ? 'Se agrega a tus entradas fijas' : 'Se agrega a tus gastos fijos';
+        if (p && b.tipo === 'entrada') { campo('fijo-t').textContent = `Es “${p.fijo.nombre}”`; campo('fijo-d').textContent = 'Queda confirmado en tus entradas fijas'; }
+        campo('caja-fijo').hidden = !p && b.tipo === 'salida' && H.cat(b.cat).grupo === 'hormiga';
+      }
+      if (hormiga) {
+        hormiga.checked = marcada ?? (Boolean(b.cat) && b.monto > 0 && automatica());
+        campo('caja-hormiga').hidden = Boolean(fijo?.checked);
+      }
     };
 
     const dibuja = () => {
@@ -84,19 +104,24 @@
             : rejillaCategorias(b.tipo, b.cat) + chips('cuenta', b.cuenta, cuentas, b.tipo === 'entrada' ? '¿A qué cuenta?' : '¿Con qué pagaste?')}
           <div class="dos-campos"><label class="texto" for="f-fecha"><span>Fecha</span><input type="date" id="f-fecha" value="${b.fecha}" max="${H.hoy()}"></label>
           ${entradaTexto('f-nota', b.nota, 'Nota (opcional)', `maxlength="120" placeholder="${b.tipo === 'salida' ? 'Ej. café con Ana' : ''}"`)}</div>
-          ${b.tipo === 'salida' && !b.fijo ? `<label class="interruptor" for="f-hormiga"><span class="bola hormiga-b">${icono('hormiga')}</span><span><b>Es gasto hormiga</b><small>Chiquito, de impulso o que se repite sin darte cuenta</small></span><input type="checkbox" id="f-hormiga" role="switch"></label>` : ''}`,
+          ${b.tipo === 'salida' && !b.fijo ? `<label class="interruptor" id="caja-hormiga" for="f-hormiga"><span class="bola hormiga-b">${icono('hormiga')}</span><span><b>Es gasto hormiga</b><small>Chiquito, de impulso o que se repite sin darte cuenta</small></span><input type="checkbox" id="f-hormiga" role="switch"></label>` : ''}
+          ${!editando && b.tipo !== 'traspaso' ? `<label class="interruptor" id="caja-fijo" for="f-fijo"><span class="bola">${icono('calendar-check')}</span><span><b id="fijo-t"></b><small id="fijo-d"></small></span><input type="checkbox" id="f-fijo" role="switch"></label>` : ''}`,
         guardar: editando ? 'Guardar cambios' : { salida: 'Guardar gasto', entrada: 'Guardar entrada', traspaso: 'Mover dinero' }[b.tipo],
-        borrar: editando ? { texto: 'Borrar', hacer: () => H.cambia((e) => { e.movs = e.movs.filter((m) => m.id !== b.id); }, 'Movimiento borrado') } : null,
+        borrar: editando ? { texto: 'Borrar', hacer: () => H.cambia((e) => {
+          e.movs = e.movs.filter((m) => m.id !== b.id);
+          // Un cobro automático borrado no debe volver a anotarse.
+          const f = b.id.startsWith('auto-') && e.fijos.find((x) => x.id === b.fijo);
+          if (f) f.omitidos[A.periodo(b)] = (f.omitidos[A.periodo(b)] || 0) + 1;
+        }, 'Movimiento borrado') } : null,
         listo: (d) => {
           d.querySelectorAll('.pestanas button').forEach((x) => { x.onclick = () => { lee(); if (b.tipo !== x.dataset.tipo) { b.tipo = x.dataset.tipo; b.cat = null; } dibuja(); }; });
           const todas = campo('ver-todas');
           if (todas) todas.onclick = () => { campo('categorias').classList.add('abierta'); todas.remove(); };
-          if (campo('f-hormiga')) {
-            refrescaHormiga();
-            campo('f-hormiga').onchange = (ev) => { marcada = ev.target.checked; };
-            campo('f-monto').oninput = refrescaHormiga;
-            campo('categorias').onchange = refrescaHormiga;
-          }
+          if (campo('f-hormiga')) campo('f-hormiga').onchange = (ev) => { marcada = ev.target.checked; };
+          if (campo('f-fijo')) campo('f-fijo').onchange = (ev) => { atada = { clave: esperado()?.fijo.id || 'nuevo', si: ev.target.checked }; refresca(); };
+          refresca();
+          campo('f-monto').oninput = refresca;
+          if (campo('categorias')) campo('categorias').onchange = refresca;
         },
         alGuardar: () => {
           lee();
@@ -105,11 +130,15 @@
           if (b.tipo === 'traspaso' && (!b.destino || b.destino === b.cuenta)) return 'Elige dos cuentas distintas.';
           if (!H.esFechaValida(b.fecha)) return 'Revisa la fecha.';
           if (b.tipo === 'traspaso') b.cat = null;
-          b.hormiga = b.tipo === 'salida' && marcada !== null && marcada !== automatica() ? marcada : null;
+          const toca = esperado(), fijo = !editando && !campo('caja-fijo')?.hidden && esFijo();
+          b.hormiga = b.tipo === 'salida' && !fijo && marcada !== null && marcada !== automatica() ? marcada : null;
+          if (fijo && toca) return void H.pagaFijo(toca.fijo, toca.fecha, { monto: b.monto, cuenta: b.cuenta, fecha: b.fecha, nota: b.nota || toca.fijo.nombre });
+          const repite = fijo ? H.nuevoFijo({ tipo: b.tipo, nombre: b.nota || H.cat(b.cat).nombre, cat: b.cat, monto: b.monto, dia: H.diaDe(b.fecha), cuenta: b.cuenta, desde: b.fecha }) : null;
+          if (repite) Object.assign(b, { fijo: repite.id, fijoMes: H.mesDe(b.fecha) });
           const nuevo = { ...b, id: b.id || H.id() };
           if (!editando && A.esHormiga(H.estado, nuevo)) H.ui.nueva = nuevo.id;
           if (H.mesDe(nuevo.fecha) !== H.ui.mes) H.ui.mes = H.mesDe(nuevo.fecha);
-          H.cambia((e) => { if (editando) e.movs = e.movs.map((m) => (m.id === nuevo.id ? nuevo : m)); else e.movs.push(nuevo); },
+          H.cambia((e) => { if (editando) e.movs = e.movs.map((m) => (m.id === nuevo.id ? nuevo : m)); else e.movs.push(nuevo); if (repite) e.fijos.push(repite); },
             editando ? 'Cambios guardados' : { salida: `Gasto de ${dinero(nuevo.monto)} guardado`, entrada: `Entrada de ${dinero(nuevo.monto)} guardada`, traspaso: `Moviste ${dinero(nuevo.monto)}` }[nuevo.tipo]);
         }
       });
@@ -117,39 +146,103 @@
     dibuja();
   };
 
-  // ---------- Pagos y entradas fijas ----------
-  F.fijo = (fijo = null) => {
+  // ---------- Gastos y entradas fijas ----------
+  // comun: una de las opciones de H.FIJOS_COMUNES para empezar con sus datos puestos.
+  F.fijo = (fijo = null, { comun = null, tipo = 'salida' } = {}) => {
     if (!H.estado.cuentas.length) return F.cuenta(null, 'Primero dinos dónde guardas tu dinero');
-    const b = fijo ? { ...fijo } : { id: null, tipo: 'salida', nombre: '', cat: 'suscripciones', monto: 0, frecuencia: 'mensual', dia: H.diaDe(H.hoy()), cuenta: H.cuentaPrincipal(), desde: null, omitidos: {} };
-    const mes = H.mesDe(H.hoy());
-    const pend = fijo && A.pendientes(H.estado, mes).some((p) => p.fijo.id === fijo.id);
-    const lee = () => { b.monto = H.leeMonto(campo('f-monto').value); b.nombre = campo('f-nombre').value.trim(); b.cat = campo('f-cat').value; b.frecuencia = campo('f-frec').value; b.dia = Number(campo('f-dia')?.value ?? b.dia); b.cuenta = campo('f-cuenta').value; };
-    const dibuja = () => H.abreHoja({
-      titulo: fijo ? 'Editar fijo' : 'Lo que se repite', foco: fijo ? null : 'f-nombre',
-      cuerpo: `<div class="pestanas" role="group" aria-label="Tipo">${[['salida', 'Lo pago'], ['entrada', 'Me llega']].map(([t, n]) => `<button type="button" class="${t}" data-tipo="${t}" aria-pressed="${b.tipo === t}">${n}</button>`).join('')}</div>
-        ${entradaTexto('f-nombre', b.nombre, 'Nombre', `maxlength="60" placeholder="${b.tipo === 'salida' ? 'Ej. renta, luz, música' : 'Ej. sueldo, beca'}"`)}
-        ${entradaMonto('f-monto', b.monto, 'Monto cada vez')}
-        ${selector('f-cat', b.cat, 'Categoría', (b.tipo === 'entrada' ? H.ENTRADAS : H.SALIDAS).map((c) => [c.id, c.nombre]))}
-        <div class="dos-campos">${selector('f-frec', b.frecuencia, '¿Cada cuánto?', Object.entries(H.FRECUENCIAS))}
-        ${b.frecuencia === 'mensual' ? selector('f-dia', b.dia || 1, 'Día del mes', Array.from({ length: 31 }, (_, i) => [i + 1, i === 30 ? 'Último día' : i + 1]))
-          : b.frecuencia === 'semanal' ? selector('f-dia', b.dia % 7, 'Día', [1, 2, 3, 4, 5, 6, 0].map((n) => [n, H.DIAS[n]])) : '<p class="nota">Cada 15 y fin de mes</p>'}</div>
-        ${selector('f-cuenta', b.cuenta, b.tipo === 'entrada' ? 'Llega a' : 'Sale de', H.estado.cuentas.map((c) => [c.id, c.nombre]))}
-        ${pend ? '<button type="button" class="liga" id="omite">Este mes no aplica, omitirlo</button>' : ''}`,
-      borrar: fijo ? { texto: 'Borrar', hacer: () => H.cambia((e) => { e.fijos = e.fijos.filter((f) => f.id !== b.id); }, `“${b.nombre}” ya no se repite`) } : null,
-      listo: (d) => {
-        d.querySelectorAll('.pestanas button').forEach((x) => { x.onclick = () => { lee(); if (b.tipo !== x.dataset.tipo) { b.tipo = x.dataset.tipo; b.cat = b.tipo === 'entrada' ? 'sueldo' : 'suscripciones'; } dibuja(); }; });
-        campo('f-frec').onchange = () => { lee(); if (b.frecuencia === 'semanal') b.dia = 5; else if (!b.dia) b.dia = 1; dibuja(); campo('f-frec').focus(); };
-        if (campo('omite')) campo('omite').onclick = () => { d.close(); H.cambia((e) => { const f = e.fijos.find((x) => x.id === b.id); f.omitidos[mes] = (f.omitidos[mes] || 0) + 1; }, 'Omitido por este mes'); };
-      },
+    const hoy = H.hoy();
+    const usa = (c) => ({ ...c, id: null, auto: c.auto ? hoy : null, varia: Boolean(c.varia) });
+    const b = fijo ? { ...fijo } : H.nuevoFijo({ id: null, tipo, cat: tipo === 'entrada' ? 'sueldo' : 'otros', dia: H.diaDe(hoy), frecuencia: tipo === 'entrada' ? 'quincenal' : 'mensual', ...(comun ? usa(comun) : {}) });
+    const toca = fijo && A.proximos(H.estado).find((p) => p.fijo.id === fijo.id && H.mesDe(p.fecha) <= H.mesDe(hoy));
+    const porFecha = () => ['bimestral', 'anual'].includes(b.frecuencia);
+    const original = fijo && porFecha() ? A.proximaFecha(H.estado, fijo) : null;
+    let proximo = original || H.siguienteDia(b.dia);
+    const lee = () => {
+      b.monto = H.leeMonto(campo('f-monto').value); b.nombre = campo('f-nombre').value.trim(); b.cat = campo('f-cat').value;
+      b.frecuencia = campo('f-frec').value; b.dia = Number(campo('f-dia')?.value ?? b.dia); b.cuenta = campo('f-cuenta').value;
+      b.varia = campo('f-varia').checked; b.auto = campo('f-auto').checked ? b.auto || hoy : null;
+      if (campo('f-proximo')) proximo = campo('f-proximo').value;
+    };
+    const equivale = () => {
+      const p = campo('f-equivale'), m = H.leeMonto(campo('f-monto').value);
+      p.hidden = !(m > 0) || b.frecuencia === 'mensual';
+      p.innerHTML = `Son <b>${dinero(m * A.vecesAlMes(b), { redondo: true })} al mes</b>, ${dinero(m * A.vecesAlMes(b) * 12, { redondo: true })} al año.`;
+    };
+    const dibuja = (foco) => {
+      const entra = b.tipo === 'entrada';
+      H.abreHoja({
+        titulo: fijo ? `Editar “${fijo.nombre}”` : entra ? 'Nueva entrada fija' : 'Nuevo gasto fijo', foco,
+        cuerpo: `${fijo ? '' : `<div class="pestanas" role="group" aria-label="Tipo">${[['salida', 'Lo pago'], ['entrada', 'Me llega']].map(([t, n]) => `<button type="button" class="${t}" data-tipo="${t}" aria-pressed="${b.tipo === t}">${n}</button>`).join('')}</div>`}
+          ${fijo || entra || comun ? '' : `<fieldset class="comunes"><legend>Elige uno o escribe el tuyo</legend><div>${H.FIJOS_COMUNES.map((c) => `<button type="button" class="ficha" data-comun="${c.id}" aria-pressed="${b.nombre === c.nombre}">${icono(c.icono, 18)}${esc(c.nombre)}</button>`).join('')}</div></fieldset>`}
+          ${entradaTexto('f-nombre', b.nombre, 'Nombre', `maxlength="60" placeholder="${entra ? 'Ej. sueldo, beca' : 'Ej. renta, luz, música'}"`)}
+          ${entradaMonto('f-monto', b.monto, b.varia ? '¿Más o menos cuánto es?' : entra ? '¿Cuánto te llega cada vez?' : '¿Cuánto pagas cada vez?')}
+          <div class="dos-campos">${selector('f-frec', b.frecuencia, '¿Cada cuánto?', Object.entries(H.FRECUENCIAS))}
+          ${b.frecuencia === 'mensual' ? selector('f-dia', b.dia || 1, 'Día del mes', Array.from({ length: 31 }, (_, i) => [i + 1, i === 30 ? 'Último día' : i + 1]))
+            : b.frecuencia === 'semanal' ? selector('f-dia', b.dia % 7, 'Día', [1, 2, 3, 4, 5, 6, 0].map((n) => [n, H.DIAS[n]]))
+              : porFecha() ? `<label class="texto" for="f-proximo"><span>¿Cuándo toca el próximo?</span><input type="date" id="f-proximo" value="${proximo}"></label>` : '<p class="nota">Cada 15 y fin de mes</p>'}</div>
+          <p class="nota" id="f-equivale" hidden></p>
+          <label class="interruptor" for="f-varia"><span class="bola">${icono('receipt')}</span><span><b>El monto cambia</b><small>${entra ? 'Te preguntamos cuánto fue cuando te llegue' : 'Como la luz: te preguntamos cuánto fue al pagarlo'}</small></span><input type="checkbox" id="f-varia" role="switch" ${b.varia ? 'checked' : ''}></label>
+          <label class="interruptor" for="f-auto"><span class="bola">${icono('repeat')}</span><span><b>${entra ? 'Me llega solo' : 'Se cobra solo'}</b><small>Lo anotamos el día que toca, sin que confirmes nada</small></span><input type="checkbox" id="f-auto" role="switch" ${b.auto ? 'checked' : ''}></label>
+          <div class="dos-campos">${selector('f-cuenta', b.cuenta, entra ? 'Llega a' : 'Sale de', H.estado.cuentas.map((c) => [c.id, c.nombre]))}
+          ${selector('f-cat', b.cat, 'Categoría', (entra ? H.ENTRADAS : H.SALIDAS).map((c) => [c.id, c.nombre]))}</div>
+          ${toca ? `<button type="button" class="liga omite" id="omite">Omitir solo el del ${H.fechaCorta(toca.fecha)}</button>` : ''}`,
+        borrar: fijo ? { texto: 'Borrar', hacer: () => H.cambia((e) => { e.fijos = e.fijos.filter((f) => f.id !== b.id); for (const m of e.metas) if (m.fijo === b.id) m.fijo = null; }, `“${b.nombre}” ya no está en tus fijos`) } : null,
+        listo: (d) => {
+          d.querySelectorAll('.pestanas button').forEach((x) => { x.onclick = () => {
+            lee();
+            if (b.tipo !== x.dataset.tipo) { b.tipo = x.dataset.tipo; comun = null; Object.assign(b, b.tipo === 'entrada' ? { cat: 'sueldo', frecuencia: 'quincenal', nombre: '', icono: null } : { cat: 'otros', frecuencia: 'mensual' }); }
+            dibuja();
+          }; });
+          d.querySelectorAll('[data-comun]').forEach((x) => { x.onclick = () => {
+            lee();
+            const c = H.FIJOS_COMUNES.find((y) => y.id === x.dataset.comun);
+            Object.assign(b, usa(c));
+            proximo = H.siguienteDia(b.dia);
+            dibuja('f-monto');
+          }; });
+          campo('f-frec').onchange = () => { lee(); if (b.frecuencia === 'semanal') b.dia = 5; else if (!b.dia) b.dia = 1; if (porFecha() && !proximo) proximo = H.siguienteDia(b.dia); dibuja('f-frec'); };
+          // Un monto que cambia no se puede anotar solo: activar uno apaga el otro.
+          campo('f-varia').onchange = () => { if (campo('f-varia').checked) campo('f-auto').checked = false; };
+          campo('f-auto').onchange = () => { if (campo('f-auto').checked) campo('f-varia').checked = false; };
+          campo('f-monto').oninput = equivale;
+          equivale();
+          if (campo('omite')) campo('omite').onclick = () => { d.close(); H.cambia((e) => { const f = e.fijos.find((x) => x.id === b.id), k = H.mesDe(toca.fecha); f.omitidos[k] = (f.omitidos[k] || 0) + 1; }, `Omitido: “${b.nombre}” del ${H.fechaCorta(toca.fecha)}`); };
+        },
+        alGuardar: () => {
+          lee();
+          if (!b.nombre) b.nombre = H.cat(b.cat).nombre;
+          if (!(b.monto > 0)) { campo('f-monto').focus(); return 'Escribe el monto.'; }
+          if (porFecha() && !H.esFechaValida(proximo)) return 'Elige cuándo toca el próximo pago.';
+          const nuevo = { ...b, id: b.id || H.id() };
+          if (porFecha() && proximo !== original) H.ponFecha(nuevo, proximo);
+          H.cambia((e) => {
+            if (fijo) e.fijos = e.fijos.map((f) => (f.id === nuevo.id ? nuevo : f)); else e.fijos.push(nuevo);
+            e.movs.push(...A.automaticos({ ...e, fijos: [nuevo] }).map(H.nuevoMov));
+          }, `“${nuevo.nombre}” guardado`);
+        }
+      });
+    };
+    dibuja(fijo ? null : comun ? 'f-monto' : tipo === 'entrada' ? 'f-nombre' : null);
+  };
+
+  // Pagar un recibo con otro monto, otra cuenta u otra fecha.
+  F.paga = (fijo, alPagar) => {
+    const entra = fijo.tipo === 'entrada';
+    H.abreHoja({
+      titulo: entra ? `¿Cuánto te llegó de ${fijo.nombre}?` : `¿Cuánto pagaste de ${fijo.nombre}?`, foco: 'f-monto', guardar: entra ? 'Ya me cayó' : 'Ya lo pagué',
+      cuerpo: `${entradaMonto('f-monto', fijo.monto, 'Monto', true)}
+        ${fijo.varia ? `<p class="nota">La última vez fueron ${dinero(fijo.monto)}. Con lo que pongas hoy calculamos la siguiente.</p>` : ''}
+        ${chips('cuenta', H.estado.cuentas.some((c) => c.id === fijo.cuenta) ? fijo.cuenta : H.cuentaPrincipal(), opcionesCuenta(), entra ? '¿A qué cuenta?' : '¿Con qué pagaste?')}
+        <label class="texto" for="f-fecha"><span>Fecha</span><input type="date" id="f-fecha" value="${H.hoy()}" max="${H.hoy()}"></label>
+        <button type="button" class="liga omite" id="cambia-fijo">Cambiar este ${entra ? 'ingreso' : 'gasto'} fijo</button>`,
+      listo: () => { campo('f-monto').onfocus = (ev) => ev.target.select(); campo('cambia-fijo').onclick = () => F.fijo(fijo); },
       alGuardar: () => {
-        lee();
-        if (!b.nombre) b.nombre = H.cat(b.cat).nombre;
-        if (!(b.monto > 0)) return 'Escribe el monto.';
-        const nuevo = { ...b, id: b.id || H.id(), desde: b.desde || H.hoy() };
-        H.cambia((e) => { if (fijo) e.fijos = e.fijos.map((f) => (f.id === nuevo.id ? nuevo : f)); else e.fijos.push(nuevo); }, `“${nuevo.nombre}” guardado`);
+        const monto = H.leeMonto(campo('f-monto').value), dia = campo('f-fecha').value;
+        if (!(monto > 0)) return 'Escribe el monto.';
+        if (!H.esFechaValida(dia)) return 'Revisa la fecha.';
+        alPagar({ monto, cuenta: elegido('cuenta') || fijo.cuenta, fecha: dia });
       }
     });
-    dibuja();
   };
 
   // ---------- Cuentas ----------
@@ -196,7 +289,7 @@
     cuerpo: `${entradaTexto('f-nombre', meta?.nombre || '', 'Nombre', 'maxlength="60" placeholder="Ej. viaje a la playa"')}${entradaMonto('f-objetivo', meta?.objetivo, '¿Cuánto necesitas?')}${entradaMonto('f-ahorrado', meta?.ahorrado, '¿Cuánto llevas apartado?')}`,
     borrar: meta ? { texto: 'Borrar', hacer: () => H.cambia((e) => { e.metas = e.metas.filter((m) => m.id !== meta.id); }, 'Meta borrada') } : null,
     alGuardar: () => {
-      const m = { id: meta?.id || H.id(), nombre: campo('f-nombre').value.trim(), objetivo: H.leeMonto(campo('f-objetivo').value), ahorrado: H.leeMonto(campo('f-ahorrado').value) };
+      const m = { id: meta?.id || H.id(), nombre: campo('f-nombre').value.trim(), objetivo: H.leeMonto(campo('f-objetivo').value), ahorrado: H.leeMonto(campo('f-ahorrado').value), fijo: meta?.fijo || null };
       if (!m.nombre) return 'Ponle nombre a tu meta.';
       if (!(m.objetivo > 0)) return 'Escribe cuánto necesitas.';
       H.cambia((e) => { if (meta) e.metas = e.metas.map((x) => (x.id === m.id ? m : x)); else e.metas.push(m); }, `Meta “${m.nombre}” guardada`);
@@ -211,7 +304,7 @@
       alGuardar: () => {
         const n = H.leeMonto(campo('f-monto').value);
         if (!(n > 0)) return 'Escribe cuánto quieres apartar.';
-        H.cambia((e) => { e.metas.find((m) => m.id === meta.id).ahorrado += n; }, n >= falta ? `¡Completaste “${meta.nombre}”!` : `Apartaste ${dinero(n)}`);
+        H.cambia((e) => { const m = e.metas.find((x) => x.id === meta.id); if (m) m.ahorrado += n; else e.metas.push({ ...meta, ahorrado: n }); }, n >= falta ? `¡Completaste “${meta.nombre}”!` : `Apartaste ${dinero(n)}`);
       }
     });
   };

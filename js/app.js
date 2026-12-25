@@ -7,7 +7,7 @@
   const nav = document.getElementById('nav');
   const mas = document.getElementById('mas');
 
-  const SECCIONES = [['inicio', 'Inicio', 'house'], ['movimientos', 'Movimientos', 'list'], ['hormigas', 'Hormigas', 'hormiga'], ['fugas', 'Fugas', 'droplets'], ['cuentas', 'Cuentas', 'wallet']];
+  const SECCIONES = [['inicio', 'Inicio', 'house'], ['movimientos', 'Movimientos', 'list'], ['hormigas', 'Hormigas', 'hormiga'], ['fijos', 'Fijos', 'calendar-check'], ['fugas', 'Fugas', 'droplets'], ['cuentas', 'Cuentas', 'wallet']];
   const ruta = () => { const r = location.hash.slice(1); return H.vistas[r] ? r : 'inicio'; };
 
   // El botón "+" flota donde se registra; en el inicio aparece al dejar atrás los botones grandes.
@@ -75,6 +75,12 @@
 
   // ---------- Acciones ----------
   const mov = (id) => H.estado.movs.find((m) => m.id === id);
+  const fijo = (id) => H.estado.fijos.find((f) => f.id === id);
+  const paga = (f, el, datos) => {
+    const papel = el.closest('.recibo');
+    const m = H.pagaFijo(f, el.dataset.fecha, datos, (id) => { if (papel) H.ui.sellado = { mov: id, lugar: [...papel.parentElement.children].indexOf(papel) }; });
+    if (papel) document.getElementById(`r-${m.id}`)?.focus({ preventScroll: true });
+  };
   const acciones = {
     ...H.bienvenida.acciones,
     gaste: () => F.movimiento({ tipo: 'salida' }),
@@ -106,14 +112,18 @@
       dicho.innerHTML = `Esta lleva <b>${dinero(m.monto)}</b> de ${esc((m.nota || H.corto(m.cat)).toLowerCase())}, ${esc(H.fechaAmable(m.fecha).toLowerCase())}. <button type="button" class="liga" data-a="edita" data-id="${esc(m.id)}">Editar</button>`;
     },
 
+    // Un toque basta si el monto es siempre el mismo; si cambia, se pregunta cuánto fue.
     confirma: (el) => {
-      const f = H.estado.fijos.find((x) => x.id === el.dataset.id);
-      const cuenta = H.estado.cuentas.some((c) => c.id === f.cuenta) ? f.cuenta : H.cuentaPrincipal();
-      const m = H.nuevoMov({ tipo: f.tipo, monto: f.monto, cat: f.cat, cuenta, nota: f.nombre, fijo: f.id });
-      H.cambia((e) => e.movs.push(m), f.tipo === 'entrada' ? `Entraron ${dinero(f.monto)} de ${f.nombre}` : `${f.nombre} pagado: ${dinero(f.monto)}`);
+      const f = fijo(el.dataset.id);
+      if (f.varia) acciones.paga(el); else paga(f, el);
     },
-    'nuevo-fijo': () => F.fijo(),
-    'edita-fijo': (el) => F.fijo(H.estado.fijos.find((f) => f.id === el.dataset.id)),
+    paga: (el) => { const f = fijo(el.dataset.id); F.paga(f, (datos) => paga(f, el, datos)); },
+    'nuevo-fijo': (el) => F.fijo(null, { tipo: el.dataset.tipo, comun: H.FIJOS_COMUNES.find((c) => c.id === el.dataset.comun) }),
+    'aparta-fijo': (el) => {
+      const f = fijo(el.dataset.id);
+      F.abona(H.estado.metas.find((m) => m.fijo === f.id) || { id: H.id(), nombre: f.nombre, objetivo: f.monto, ahorrado: 0, fijo: f.id });
+    },
+    'edita-fijo': (el) => F.fijo(fijo(el.dataset.id)),
     'edita-cuenta': (el) => F.cuenta(H.estado.cuentas.find((c) => c.id === el.dataset.id) || null),
     'edita-meta': (el) => F.meta(H.estado.metas.find((m) => m.id === el.dataset.id) || null),
     abona: (el) => F.abona(H.estado.metas.find((m) => m.id === el.dataset.id)),
@@ -214,6 +224,7 @@
     if (H.ui.mes === H.mesDe(dia)) H.ui.mes = H.mesDe(H.hoy());
     dia = H.hoy();
     if (H.estado.perfil.listo) H.pinta();
+    if (!H.nube.espera) H.cobraAutomaticos();
   });
 
   // ---------- Arranque ----------
@@ -221,6 +232,7 @@
   H.carga();
   H.nube.inicia();
   H.pinta();
+  if (!H.nube.espera) H.cobraAutomaticos();
 
   // Instalable y sin conexión, solo cuando se abre como sitio propio.
   if ('serviceWorker' in navigator && location.protocol.startsWith('http') && self === top && !globalThis.claude?.use) {
