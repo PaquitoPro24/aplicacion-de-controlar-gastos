@@ -31,7 +31,7 @@
       return `<button type="button" class="hormiga${m.id === nueva ? ' nueva' : ''}" style="${estilo}" data-a="toca-hormiga" data-id="${esc(m.id)}"
         aria-label="${esc(`${H.corto(m.cat)}, ${H.dinero(m.monto)}, ${H.fechaAmable(m.fecha)}`)}"><span class="cuerpo">${carga}${CUERPO}</span></button>`;
     }).join('');
-    return `<div class="fila-hormigas"${decorativa ? ' aria-hidden="true"' : ''}>${cuerpo}</div>`;
+    return `<div class="fila-hormigas" style="--ancho:${ancho}px"${decorativa ? ' aria-hidden="true"' : ''}>${cuerpo}</div>`;
   };
 
   // Corte del hormiguero: una cámara por tipo de gasto; a más dinero, cámara más grande.

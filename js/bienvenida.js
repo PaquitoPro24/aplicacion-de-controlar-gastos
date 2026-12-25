@@ -34,7 +34,7 @@
     return `<div class="opcion${si ? ' si' : ''}"><button type="button" id="o-${grupo}-${c.id}" data-a="opcion" data-grupo="${grupo}" data-id="${c.id}" aria-pressed="${si}">${icono(c.icono, 24)}<span>${esc(c.nombre)}</span>${icono('check', 18)}</button>${si ? `<div class="detalle">${detalle(b[grupo][c.id])}</div>` : ''}</div>`;
   };
 
-  const elige = (grupo, id, valor, opciones) => `<label class="mini"><span>¿Cada cuánto?</span><select data-c="inicio" data-grupo="${grupo}" data-id="${id}" data-k="frecuencia" id="s-${grupo}-${id}">${opciones.map(([k, t]) => `<option value="${k}" ${valor === k ? 'selected' : ''}>${t}</option>`).join('')}</select></label>`;
+  const elige = (grupo, id, valor, opciones) => `<label class="mini elige"><span>¿Cada cuánto?</span><select data-c="inicio" data-grupo="${grupo}" data-id="${id}" data-k="frecuencia" id="s-${grupo}-${id}">${opciones.map(([k, t]) => `<option value="${k}" ${valor === k ? 'selected' : ''}>${t}</option>`).join('')}</select></label>`;
   const HABITUALES = Object.entries(H.FRECUENCIAS).filter(([k]) => ['mensual', 'quincenal', 'semanal'].includes(k));
 
   const PASOS = [
@@ -79,13 +79,17 @@
   B.html = () => {
     lee();
     if (b.paso === 0) {
+      // En el navegador del iPhone conviene instalarla antes de escribir nada: lo anotado ahí no pasa a la app.
+      const instala = H.instalar.aqui.ios && H.instalar.sePuede() && !b.aqui;
       return `<section class="campo sol portada"><div class="dentro">
         <p class="marca-g">${H.bicho()}<span>Hormiguita</span></p>
         <h1>¿A dónde se te va el dinero?</h1>
         <p class="entrada-t">Dinos qué te entra, qué te sale y qué compras sin darte cuenta. En un par de minutos ves por dónde se va y qué puedes cerrar.</p>
-        <div class="datos-inicio"><label class="texto" for="i-nombre"><span>¿Cómo te llamas? (opcional)</span><input id="i-nombre" data-i="inicio-datos" data-k="nombre" maxlength="40" autocomplete="given-name" value="${esc(b.nombre)}"></label>
+        ${instala ? `<div class="acciones"><button type="button" class="boton grande rosa" data-a="instala">${icono('smartphone', 22)}${H.instalar.nombre()}</button><button type="button" class="boton grande linea" data-a="sin-instalar">Seguir sin instalar</button></div>
+        <p class="nota">Instálala antes de empezar: lo que anotes en el navegador no pasa solo a la app.</p>` : `<div class="datos-inicio"><label class="texto" for="i-nombre"><span>¿Cómo te llamas? (opcional)</span><input id="i-nombre" data-i="inicio-datos" data-k="nombre" maxlength="40" autocomplete="given-name" value="${esc(b.nombre)}"></label>
           <label class="texto" for="i-moneda"><span>Tu moneda</span><select id="i-moneda" data-c="inicio-datos" data-k="moneda">${Object.entries(H.MONEDAS).map(([k, m]) => `<option value="${k}" ${k === b.moneda ? 'selected' : ''}>${m.nombre} (${k})</option>`).join('')}</select></label></div>
         <div class="acciones"><button type="button" class="boton grande rosa" data-a="paso" data-n="1">Elegir mis entradas y salidas</button><button type="button" class="boton grande linea" data-a="ejemplo">Ver con datos de ejemplo</button></div>
+        <button type="button" class="liga" data-a="trae">Ya la usaba: traer mis datos</button>`}
         ${H.nube?.buscando ? '<p class="nota" id="buscando">Buscando si ya tienes datos guardados…</p>' : ''}
       </div><div id="fila"></div></section><section class="campo tierra piso"><div class="dentro"><p>${icono('lock', 18)}No pedimos claves ni datos de tu banco. Tú anotas, y tu información es solo tuya.</p></div></section>`;
     }
@@ -114,6 +118,7 @@
       recuerda();
       document.getElementById(si && grupo !== 'hormigas' ? `i-${grupo}-${id}` : `o-${grupo}-${id}`)?.focus({ preventScroll: true });
     },
+    'sin-instalar': () => { b.aqui = true; recuerda(); H.pinta({ arriba: true }); },
     menos: (el) => B.veces(el.dataset.id, -1),
     'mas-uno': (el) => B.veces(el.dataset.id, 1),
     ejemplo: () => { H.reemplaza(H.creaEjemplo()); H.ve('inicio'); H.cobraAutomaticos(); },

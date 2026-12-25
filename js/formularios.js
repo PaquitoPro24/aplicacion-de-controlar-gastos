@@ -10,6 +10,7 @@
   // ---------- Diálogo ----------
   H.abreHoja = ({ titulo, cuerpo, guardar = 'Guardar', borrar = null, alGuardar, listo, foco }) => {
     const d = hoja();
+    const avisos = d.querySelector('#avisos'); // si hay un aviso a la vista, sigue en la hoja nueva
     d.innerHTML = `<form novalidate><header><h2 id="hoja-titulo">${esc(titulo)}</h2><button type="button" class="redondo" data-a="cierra" aria-label="Cerrar">${icono('x', 22)}</button></header>
       <div class="cuerpo-hoja">${cuerpo}</div><p class="error" id="error" role="alert" hidden></p>
       ${guardar || borrar ? `<footer>${borrar ? `<button type="button" class="boton peligro" id="hoja-borrar">${icono(borrar.icono || 'trash-2', 18)}${esc(borrar.texto)}</button>` : ''}${guardar ? `<button type="submit" class="boton rosa">${esc(guardar)}</button>` : ''}</footer>` : ''}</form>`;
@@ -19,14 +20,41 @@
       if (error) H.error(error); else d.close();
     };
     if (borrar) campo('hoja-borrar').onclick = () => { d.close(); borrar.hacer(); };
+    if (avisos) d.append(avisos);
     listo?.(d);
     if (!d.open) d.showModal();
+    H.tinte();
     d.scrollTop = 0;
     const primero = foco && campo(foco);
     if (primero) primero.focus(); else d.querySelector('[data-a=cierra]').focus({ focusVisible: false });
   };
   H.cierraHoja = () => hoja().close();
   H.error = (texto) => { const p = campo('error'); if (p) { p.textContent = texto; p.hidden = false; p.scrollIntoView({ block: 'nearest' }); } };
+
+  // iOS no encoge la página al salir el teclado: lo pone encima y tapa el botón de guardar.
+  // Mientras se escribe, la hoja se acomoda en la parte que queda a la vista.
+  const vista = globalThis.visualViewport;
+  const escribe = (el) => Boolean(el?.matches('input:not([type=radio], [type=checkbox], [type=range], [type=file], [type=date]), textarea'));
+  const acomoda = (ev) => {
+    const d = hoja(), el = document.activeElement;
+    let abajo = '', alto = '';
+    if (d.open && d.contains(el) && escribe(el) && vista.scale < 1.01) {
+      d.style.marginBottom = '0px'; // pegada al fondo, para medir hasta dónde llega la página
+      const tapado = d.getBoundingClientRect().bottom - vista.height;
+      if (tapado > 120) { abajo = `${Math.max(0, tapado - vista.offsetTop)}px`; alto = `calc(${vista.height - 8}px - var(--arriba))`; }
+    }
+    d.style.marginBottom = abajo;
+    d.style.maxHeight = alto;
+    if (alto && ev?.type === 'resize') el.scrollIntoView({ block: 'nearest' });
+  };
+  if (vista) {
+    vista.addEventListener('resize', acomoda);
+    vista.addEventListener('scroll', acomoda);
+    hoja().addEventListener('animationend', acomoda);
+    hoja().addEventListener('close', acomoda);
+    // Con una pausa: si la hoja se moviera en pleno toque, el toque caería en otro lado.
+    hoja().addEventListener('focusout', () => setTimeout(acomoda, 120));
+  }
 
   const entradaMonto = (id, valor, etiqueta, grande = false) => `<label class="${grande ? 'monto-g' : 'texto'}" for="${id}"><span>${esc(etiqueta)}</span>
     <span class="con-signo"><i>${esc(H.simbolo())}</i><input id="${id}" inputmode="decimal" autocomplete="off" placeholder="0" value="${valor ? esc(String(valor)) : ''}"></span></label>`;
@@ -351,17 +379,23 @@
 
   F.ajustes = () => {
     const e = H.estado, p = e.perfil;
+    const { aqui, puesta, sePuede, nombre } = H.instalar;
+    const donde = H.almacenRoto ? 'Este navegador no deja guardar datos: se perderán al cerrar. Guarda una copia antes de salir.'
+      : H.nube?.activa ? 'Se guarda en tu cuenta de Claude y solo tú puedes verla.'
+        : puesta() ? `Se guarda solo en este ${aqui.ios ? aqui.aparato : 'dispositivo'}, y se borra si quitas la app. Guarda una copia de vez en cuando.`
+          : `Se guarda solo en este navegador. Guarda una copia de vez en cuando, por si cambias de teléfono o borras sus datos.${aqui.ios && sePuede() ? ' Safari también puede borrarla si pasas varios días sin abrir la página; instalada, no.' : ''}`;
     H.abreHoja({
       titulo: 'Ajustes', guardar: 'Guardar cambios',
-      cuerpo: `${entradaTexto('f-nombre', p.nombre, '¿Cómo te llamas?', 'maxlength="40"')}
+      cuerpo: `${sePuede() ? `<button type="button" class="boton sol-b" data-a="instala">${icono('smartphone', 20)}${nombre()}</button>` : ''}
+        ${entradaTexto('f-nombre', p.nombre, '¿Cómo te llamas?', 'maxlength="40"')}
         ${selector('f-moneda', p.moneda, 'Moneda', Object.entries(H.MONEDAS).map(([k, m]) => [k, `${m.nombre} (${k})`]))}
         ${entradaMonto('f-umbral', p.umbral, 'Un gusto cuenta como hormiga si cuesta esto o menos')}
-        <h3>Tu información</h3><p class="nota">${H.almacenRoto ? 'Este navegador no deja guardar datos: se perderán al cerrar. Descarga una copia antes de salir.' : H.nube?.activa ? 'Se guarda en tu cuenta de Claude y solo tú puedes verla.' : 'Se guarda solo en este dispositivo. Descarga una copia de vez en cuando, por si cambias de teléfono o borras los datos del navegador.'}</p>
-        <div class="acciones"><button type="button" class="boton chico" data-a="respalda">${icono('download', 16)}Descargar copia</button>
-          <label class="boton chico" for="f-restaura">${icono('upload', 16)}Restaurar copia</label><input type="file" id="f-restaura" class="oculto" accept=".json,application/json">
-          <button type="button" class="boton chico" data-a="csv">${icono('list', 16)}Descargar para Excel</button></div>
+        <h3>Tu información</h3><p class="nota">${donde}</p>
+        <div class="acciones"><button type="button" class="boton chico" data-a="respalda">${icono('download', 16)}Guardar copia</button>
+          <button type="button" class="boton chico" data-a="copia-datos">${icono('copy', 16)}Copiar mis datos</button>
+          <button type="button" class="boton chico" data-a="trae">${icono('upload', 16)}Traer mis datos</button>
+          <button type="button" class="boton chico" data-a="csv">${icono('list', 16)}Guardar para Excel</button></div>
         <button type="button" class="liga peligro-t" data-a="borra-todo">Borrar todo y empezar de nuevo</button>`,
-      listo: () => { campo('f-restaura').onchange = (ev) => F.restaura(ev.target.files[0]); },
       alGuardar: () => H.cambia((x) => {
         x.perfil.nombre = campo('f-nombre').value.trim();
         x.perfil.moneda = campo('f-moneda').value;
@@ -371,34 +405,81 @@
     });
   };
 
-  F.restaura = async (archivo) => {
-    if (!archivo) return;
-    let datos;
-    try { datos = JSON.parse(await archivo.text()); } catch { return H.error('Ese archivo no es una copia de Hormiguita. Busca uno que termine en .json.'); }
-    if (!datos || !Array.isArray(datos.movs) || !Array.isArray(datos.cuentas)) return H.error('Ese archivo no es una copia de Hormiguita.');
+  // ---------- Copias de los datos ----------
+  // Para pasarse a otro teléfono, o de Claude o Safari a la app instalada: con un archivo o copiando y pegando.
+  F.trae = () => H.abreHoja({
+    titulo: 'Traer mis datos', guardar: null,
+    cuerpo: `<p>En la Hormiguita que ya usabas, entra a Ajustes y toca <b>Copiar mis datos</b> o <b>Guardar copia</b>. Luego regresa aquí.</p>
+      <div class="acciones"><button type="button" class="boton rosa" id="f-pega">${icono('clipboard-paste', 18)}Pegar</button>
+        <input type="file" id="f-restaura" class="oculto" accept=".json,.txt,application/json,text/plain"><label class="boton" for="f-restaura">${icono('upload', 18)}Elegir archivo</label></div>
+      <label class="texto" id="caja-texto" for="f-texto" hidden><span>Mantén presionado el cuadro y elige Pegar</span><textarea id="f-texto" rows="3" autocomplete="off" spellcheck="false"></textarea></label>`,
+    listo: () => {
+      campo('f-restaura').onchange = async (ev) => { const a = ev.target.files[0]; if (a) revisaCopia(await a.text()); };
+      campo('f-texto').oninput = (ev) => { if (ev.target.value.trim()) revisaCopia(ev.target.value); };
+      campo('f-pega').onclick = async () => {
+        let texto = '';
+        try { texto = await navigator.clipboard.readText(); } catch { /* sin permiso: se pega a mano */ }
+        if (texto.trim()) return revisaCopia(texto);
+        campo('caja-texto').hidden = false;
+        campo('f-texto').focus();
+      };
+    }
+  });
+
+  const revisaCopia = (texto) => {
+    let datos = null;
+    try { datos = JSON.parse(texto); } catch { /* no es una copia */ }
+    if (!Array.isArray(datos?.movs) || !Array.isArray(datos?.cuentas)) return H.error('Eso no es una copia de Hormiguita. Usa el archivo que termina en .json o el texto que copiaste completo.');
     const limpio = H.sanea(datos);
-    F.confirma({
-      titulo: '¿Restaurar esta copia?', texto: `Tiene ${H.plural(limpio.movs.length, 'movimiento', 'movimientos')} y ${H.plural(limpio.cuentas.length, 'cuenta', 'cuentas')}. Reemplaza lo que tienes ahora.`, boton: 'Restaurar', icono: 'upload',
-      hacer: () => H.cambia(() => { H.estado = { ...limpio, perfil: { ...limpio.perfil, listo: true } }; H.usaMoneda(limpio.perfil.moneda); }, 'Copia restaurada')
-    });
+    const vacia = !H.estado.perfil.listo || H.estado.demo; // no hay nada propio que reemplazar
+    const tiene = `Tiene ${H.plural(limpio.movs.length, 'movimiento', 'movimientos')} y ${H.plural(limpio.cuentas.length, 'cuenta', 'cuentas')}.`;
+    const trae = () => {
+      H.bienvenida.reinicia();
+      H.cambia(() => { H.estado = { ...limpio, perfil: { ...limpio.perfil, listo: true } }; H.usaMoneda(limpio.perfil.moneda); }, vacia ? null : 'Copia restaurada');
+      if (vacia) { H.ve('inicio'); H.avisa('Listo, aquí están tus datos'); H.cobraAutomaticos(); }
+    };
+    if (vacia) H.abreHoja({ titulo: 'Encontramos tus datos', cuerpo: `<p>${tiene}</p>`, guardar: 'Usar estos datos', alGuardar: trae });
+    else F.confirma({ titulo: '¿Traer esta copia?', texto: `${tiene} Reemplaza lo que tienes ahora.`, boton: 'Reemplazar', icono: 'upload', hacer: trae });
   };
 
-  // Descarga un archivo; dentro de Claude pide permiso y, si no se puede, copia el contenido.
+  // Primero a la antigua, que funciona dentro de Claude y en iPhone de hace años; si falla, con la función nueva.
+  H.alPortapapeles = async (texto) => {
+    const antes = document.activeElement;
+    const t = Object.assign(document.createElement('textarea'), { value: texto, readOnly: true, className: 'oculto' });
+    t.style.cssText = 'position:fixed;top:0;left:0';
+    (hoja().open ? hoja() : document.body).append(t); // con una hoja abierta, lo de afuera no se puede seleccionar
+    t.focus({ preventScroll: true });
+    t.setSelectionRange(0, texto.length);
+    let bien = false;
+    try { bien = document.execCommand('copy'); } catch { /* ya no existe en este navegador */ }
+    t.remove();
+    antes?.focus({ preventScroll: true });
+    if (!bien) try { await navigator.clipboard.writeText(texto); bien = true; } catch { /* sin permiso */ }
+    return bien;
+  };
+
+  // Entrega un archivo. Dentro de Claude pide permiso y, si no se puede, copia el contenido.
   H.descarga = async (nombre, texto, tipo) => {
     try {
       if (globalThis.claude?.use) {
         const d = await claude.use('downloads');
         if (d) { await d.save({ filename: nombre, data: new Blob([texto], { type: tipo }) }); return H.avisa('Archivo descargado'); }
-        await navigator.clipboard.writeText(texto);
+        if (!await H.alPortapapeles(texto)) throw new Error('sin portapapeles');
         return H.avisa('Aquí no se pueden descargar archivos. Copiamos el contenido: pégalo en una nota.');
       }
-      const url = URL.createObjectURL(new Blob([texto], { type: tipo }));
+      // En iPhone y iPad se abre el menú de compartir: de ahí se guarda en Archivos o se manda a otra app.
+      const archivo = new File([texto], nombre, { type: tipo });
+      if (H.instalar.aqui.ios && navigator.canShare?.({ files: [archivo] })) {
+        try { await navigator.share({ files: [archivo] }); H.avisa('Listo, archivo guardado'); } catch (err) { if (err.name !== 'AbortError') throw err; }
+        return;
+      }
+      const url = URL.createObjectURL(archivo);
       const a = Object.assign(document.createElement('a'), { href: url, download: nombre });
       document.body.append(a);
       a.click();
       a.remove();
       setTimeout(() => URL.revokeObjectURL(url), 4000);
       H.avisa('Archivo descargado');
-    } catch { H.avisa('No se descargó el archivo. Inténtalo otra vez.'); }
+    } catch { H.avisa('No se guardó el archivo. Inténtalo otra vez.'); }
   };
 })(globalThis.H ??= {});

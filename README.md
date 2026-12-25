@@ -12,17 +12,31 @@ Aplicación para controlar tus gastos y descubrir por dónde se te va el dinero.
 - **Fugas.** Explica cuál es el problema más grande del mes y lo dibuja como un tinaco: arrastra cada llave para cerrarla y mira cuánto dinero recuperas. También compara contra tus meses anteriores y revisa suscripciones, tarjeta de crédito, fines de semana y días de pago.
 - **Cuentas.** Efectivo, débito, crédito, ahorro e inversión; metas de ahorro.
 
-En **Ajustes** cambias la moneda, defines desde qué monto un gusto cuenta como hormiga, descargas una copia de tus datos, la restauras o la exportas para Excel.
+En **Ajustes** cambias la moneda, defines desde qué monto un gusto cuenta como hormiga, guardas o copias tus datos, los traes de otro equipo y los exportas para Excel.
 
-## Cómo abrirla
+## Instalarla en el iPhone
 
-**Sin instalar nada:** descarga el repositorio y abre `index.html` en el navegador.
+Se instala desde Safari, sin App Store. Queda con su ícono, a pantalla completa y funciona sin internet. Necesita iOS 15.4 o posterior.
 
-**Como aplicación en el teléfono:** publica la carpeta en cualquier alojamiento de sitios estáticos con HTTPS (por ejemplo, GitHub Pages: *Settings → Pages → Deploy from a branch*). Abre la dirección en el teléfono y elige *Agregar a pantalla de inicio*. Desde ahí también abre sin conexión.
+**1. Ponla en internet (una sola vez).** La app necesita su propia dirección con HTTPS. Con GitHub Pages:
+
+1. En el repositorio, abre *Settings → Pages*.
+2. En *Source* elige *Deploy from a branch*; luego la rama donde está la app, la carpeta */ (root)* y *Save*.
+3. A los pocos minutos aparece ahí mismo la dirección.
+
+En una cuenta gratuita de GitHub el repositorio tiene que ser público. La app no contiene datos de nadie: lo que anotas se queda en tu teléfono. También sirve cualquier otro alojamiento de sitios estáticos con HTTPS.
+
+**2. Agrégala al inicio.** Abre la dirección en Safari y toca **Instalar en mi iPhone**: la app te muestra los pasos que corresponden a tu versión de iOS. En resumen: *Compartir → Agregar a Inicio → Agregar*.
+
+Conviene instalarla antes de empezar a anotar: el iPhone guarda por separado lo que anotas en Safari y lo que anotas en la app instalada. Si ya la usabas, copia tus datos con *Ajustes → Copiar mis datos* y en la app instalada toca *Ya la usaba: traer mis datos*.
+
+En Android y en la computadora, el botón de instalar aparece en Ajustes cuando el navegador lo permite.
+
+**Solo para verla:** descarga el repositorio y abre `index.html` en el navegador de una computadora.
 
 ## Dónde quedan los datos
 
-Se guardan en el navegador del dispositivo (`localStorage`) y no se envían a ningún servidor. Si borras los datos del navegador o cambias de equipo se pierden, así que conviene descargar una copia desde Ajustes. Cuando la app se abre como artefacto de Claude, `js/nube.js` los guarda además en el espacio privado de cada persona.
+Se guardan en el dispositivo (`localStorage`) y no se envían a ningún servidor, así que cada equipo tiene los suyos. Si borras la app, los datos del navegador o cambias de teléfono, se pierden: guarda una copia de vez en cuando desde Ajustes. Cuando la app se abre como artefacto de Claude, `js/nube.js` los guarda además en el espacio privado de cada persona.
 
 ## Para desarrollar
 
@@ -35,10 +49,14 @@ HTML, CSS y JavaScript sin dependencias ni compilación.
 | `js/datos.js` | Estado, guardado, deshacer y exportación |
 | `js/vistas.js`, `js/formularios.js`, `js/bienvenida.js` | Pantallas, hojas de captura y registro inicial |
 | `js/hormigas.js`, `js/graficas.js` | Dibujos y gráficas |
+| `js/instalar.js` | Instalación: guía para iPhone, pantallas de arranque y aviso de versión nueva |
 | `js/nube.js` | Guardado cuando corre dentro de Claude |
-| `sw.js` | Uso sin conexión |
+| `sw.js` | Uso sin conexión y actualizaciones |
+| `iconos/arranque/` | Pantalla de arranque para cada tamaño de iPhone, en claro y oscuro |
 
-Pruebas de la lógica (Node 20 o superior):
+Los cambios llegan solos a los teléfonos: al abrir la app con internet, `sw.js` busca archivos distintos y los estrena cuando los tiene todos. No hay un número de versión que actualizar. Si agregas un archivo, súmalo a la lista de `sw.js`; las pruebas avisan si falta.
+
+Pruebas (Node 20 o superior):
 
 ```sh
 node --test pruebas/*.test.js

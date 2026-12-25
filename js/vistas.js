@@ -86,7 +86,7 @@
             <button type="button" class="redondo" data-a="ajustes" aria-label="Ajustes">${icono('settings', 22)}</button></div>
           ${avisoDemo()}
           <div class="frente"><div>
-          <h1 class="tienes"><span>Tienes</span> ${dinero(t.tienes, { redondo: true })}</h1>
+          <h1 class="tienes" style="--n:${r0(t.tienes).length}"><span>Tienes</span> ${r0(t.tienes)}</h1>
           ${t.debes ? `<p class="debes">y debes ${r0(t.debes)} en tarjeta</p>` : ''}
           <p class="al-dia">${d.monto > 0
             ? `Puedes gastar <b>${r0(d.monto)} al día</b> ${d.entrada ? `hasta que te caiga ${esc(d.entrada.toLowerCase())}, el ${H.fechaCorta(d.hasta)}.` : 'hasta fin de mes.'}`

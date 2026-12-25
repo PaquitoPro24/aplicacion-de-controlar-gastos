@@ -14,6 +14,27 @@
   const muestraMas = () => { mas.hidden = !H.estado.perfil.listo || !(ruta() === 'inicio' ? scrollY > 420 : ['movimientos', 'hormigas'].includes(ruta())); };
   document.addEventListener('scroll', muestraMas, { passive: true });
 
+  // ---------- Color de la barra de estado ----------
+  // La parte de arriba del teléfono sigue el color de la sección.
+  const hoja = document.getElementById('hoja');
+  const metas = document.querySelectorAll('meta[name=theme-color]');
+  const SOMBRA = [28, 13, 25]; // lo que oscurece la pantalla con una hoja abierta, al 70%
+  H.tinte = () => {
+    const campo = vista.firstElementChild;
+    const color = getComputedStyle(campo?.classList.contains('campo') ? campo : document.body).backgroundColor;
+    // Android y iOS 15 a 18 leen theme-color.
+    const visto = hoja.open ? `rgb(${color.match(/\d+/g).slice(0, 3).map((n, i) => Math.round(n * 0.3 + SOMBRA[i] * 0.7)).join(', ')})` : color;
+    metas.forEach((m) => { m.content = visto; });
+    // Desde iOS 26 el color sale de lo que esté fijo hasta arriba, y solo se vuelve a leer si ese elemento es nuevo.
+    const antes = document.getElementById('franja');
+    if (!H.instalar.aqui.ios || !H.instalar.propia() || antes?.style.backgroundColor === color) return;
+    const franja = Object.assign(document.createElement('div'), { id: 'franja' });
+    franja.style.backgroundColor = color;
+    antes?.remove();
+    document.body.prepend(franja);
+  };
+  matchMedia('(prefers-color-scheme: dark)').addEventListener('change', H.tinte);
+
   // ---------- Pintar ----------
   let pintada = null;
   H.pinta = ({ arriba = false } = {}) => {
@@ -36,6 +57,7 @@
       document.title = r === 'inicio' ? 'Hormiguita' : `${SECCIONES.find(([id]) => id === r)[1]}, Hormiguita`;
     }
     ocultaDato();
+    H.tinte();
     if (cambio || arriba) { scrollTo(0, 0); if (pintada) vista.focus({ preventScroll: true }); }
     else { scrollTo(0, y); if (foco) document.getElementById(foco)?.focus({ preventScroll: true }); }
     pintada = r;
@@ -48,9 +70,12 @@
   let reloj;
   H.avisa = (texto, { deshacer = false } = {}) => {
     clearTimeout(reloj);
+    const lugar = hoja.open ? hoja : document.body; // con una hoja abierta, lo de afuera queda tapado
+    if (avisos.parentElement !== lugar) lugar.append(avisos);
     avisos.innerHTML = `<p>${esc(texto)}${deshacer ? `<button type="button" data-a="deshaz">${icono('undo-2', 16)}Deshacer</button>` : ''}</p>`;
     reloj = setTimeout(() => { avisos.innerHTML = ''; }, deshacer ? 6500 : 4500);
   };
+  hoja.addEventListener('close', () => { document.body.append(avisos); H.tinte(); });
 
   // ---------- Detalle al señalar una gráfica ----------
   const dato = document.getElementById('dato');
@@ -155,10 +180,14 @@
       H.cambia((e) => Object.assign(e.limites, Object.fromEntries(nuevos)), `${H.plural(nuevos.length, 'límite guardado', 'límites guardados')}. Cada mes se empieza de cero`);
     },
 
+    instala: () => H.instalar.abre(),
+    trae: () => F.trae(),
+    'copia-datos': async () => H.avisa(await H.alPortapapeles(JSON.stringify(H.estado)) ? 'Datos copiados. Ya puedes pegarlos en la otra Hormiguita' : 'No se pudo copiar. Usa “Guardar copia” en Ajustes'),
+    'copia-direccion': async () => H.avisa(await H.alPortapapeles(location.origin + location.pathname) ? 'Dirección copiada' : `Escríbela en Safari: ${location.host}${location.pathname}`),
     respalda: () => H.descarga(`hormiguita-${H.hoy()}.json`, JSON.stringify(H.estado, null, 2), 'application/json'),
     csv: () => H.descarga(`hormiguita-${H.hoy()}.csv`, H.aCSV(H.estado), 'text/csv'),
     'borra-todo': () => F.confirma({
-      titulo: '¿Borrar todo?', texto: 'Se borran tus cuentas, movimientos, límites y metas. No se puede recuperar, a menos que antes descargues una copia.', boton: 'Borrar todo',
+      titulo: '¿Borrar todo?', texto: 'Se borran tus cuentas, movimientos, límites y metas. No se puede recuperar, a menos que antes guardes una copia.', boton: 'Borrar todo',
       hacer: () => { H.bienvenida.reinicia(); H.reemplaza(null); H.ve('inicio'); }
     }),
     empezar: () => { H.bienvenida.reinicia(); H.reemplaza(null); H.ve('inicio'); }
@@ -209,8 +238,9 @@
     else if (k) alEscribir[k]?.(ev.target);
   });
 
+  document.addEventListener('touchstart', () => {}, { passive: true }); // sin esto, iOS no muestra que un botón se hunde
   // Tocar fuera de la hoja la cierra.
-  document.getElementById('hoja').addEventListener('mousedown', (ev) => { if (ev.target === ev.currentTarget) H.cierraHoja(); });
+  hoja.addEventListener('mousedown', (ev) => { if (ev.target === ev.currentTarget) H.cierraHoja(); });
 
   // ---------- Cambios de tamaño y de día ----------
   let ancho = innerWidth, dia = H.hoy(), medida;
@@ -233,9 +263,5 @@
   H.nube.inicia();
   H.pinta();
   if (!H.nube.espera) H.cobraAutomaticos();
-
-  // Instalable y sin conexión, solo cuando se abre como sitio propio.
-  if ('serviceWorker' in navigator && location.protocol.startsWith('http') && self === top && !globalThis.claude?.use) {
-    navigator.serviceWorker.register('sw.js').catch(() => { /* la app funciona igual, solo que sin modo sin conexión */ });
-  }
+  H.instalar.inicia();
 })(globalThis.H ??= {});
