@@ -155,7 +155,7 @@ public class Principal extends Activity {
                 float d = getResources().getDisplayMetrics().density;
                 margenes = String.format(Locale.ROOT, "%.2f %.2f %.2f", arriba / d, teclado > 0 ? 0f : abajo / d, lados / d);
                 llama("globalThis.H?.instalar?.margenes?.()");
-                return i.consumeSystemWindowInsets();
+                return Build.VERSION.SDK_INT >= 30 ? WindowInsets.CONSUMED : i.consumeSystemWindowInsets(); // ya descontado: que el WebView no lo repita
             }
         });
     }
