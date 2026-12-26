@@ -29,8 +29,9 @@
   };
   const aqui = I.aqui = I.reconoce(globalThis.navigator || {});
 
-  I.puesta = () => navigator.standalone === true || matchMedia('(display-mode: standalone)').matches;
-  I.propia = () => location.protocol.startsWith('http') && self === top && !globalThis.claude?.use; // abierta desde su propia dirección
+  const apk = I.apk = globalThis.HormiguitaAndroid || null; // la app para Android: lo pone android/java/…/Principal.java
+  I.puesta = () => Boolean(apk) || navigator.standalone === true || matchMedia('(display-mode: standalone)').matches;
+  I.propia = () => !apk && location.protocol.startsWith('http') && self === top && !globalThis.claude?.use; // abierta desde su propia dirección
   let invitacion = null; // Android y las computadoras sí dan un botón: llega en este evento
   I.sePuede = () => I.propia() && !I.puesta() && (aqui.ios || Boolean(invitacion));
   I.nombre = () => (aqui.ios ? `Instalar en mi ${aqui.aparato}` : 'Instalar la app');
@@ -117,7 +118,13 @@
     sw.register('sw.js').catch(() => { /* la app funciona igual, pero necesita internet para abrir */ });
   };
 
+  // ---------- Dentro de la app para Android ----------
+  // Principal.java llama a estas dos.
+  I.margenes = () => apk.margenes().split(' ').forEach((n, i) => document.documentElement.style.setProperty(['--arriba', '--abajo', '--lados'][i], `${n}px`));
+  I.guardado = (bien) => H.avisa(bien ? 'Listo, archivo guardado' : 'No se guardó el archivo. Inténtalo otra vez.');
+
   I.inicia = () => {
+    if (apk) I.margenes();
     if (!I.propia()) return;
     addEventListener('beforeinstallprompt', (ev) => { ev.preventDefault(); invitacion = ev; });
     addEventListener('appinstalled', () => { invitacion = null; });

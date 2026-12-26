@@ -49,3 +49,16 @@ test('las pantallas de arranque miden justo lo que pide cada iPhone', () => {
     }
   }
 });
+
+test('la página y la app para Android se llaman por los mismos nombres', () => {
+  const java = lee('android/java/io/github/paquitopro24/hormiguita/Principal.java');
+  const js = ['instalar', 'app', 'formularios'].map((a) => lee(`js/${a}.js`)).join('\n');
+  const ofrece = [...java.matchAll(/@JavascriptInterface public \w+ (\w+)\(/g)].map((m) => m[1]).sort();
+  const pide = [...new Set([...js.matchAll(/\bapk\??\.(\w+)\(/g)].map((m) => m[1]))].sort();
+  assert.deepEqual(pide, ofrece);
+  for (const f of ['margenes', 'guardado']) assert.equal(typeof I[f], 'function', f);
+  assert.match(js, /H\.regresa = /);
+  // El color de fondo mientras abre es el mismo que pinta la página.
+  const [, claro, oscuro] = /--sol: var\(--claro, (#\w+)\) var\(--oscuro, (#\w+)\)/.exec(lee('css/app.css'));
+  assert.ok(lee('android/res/values/colors.xml').includes(claro) && lee('android/res/values-night/colors.xml').includes(oscuro));
+});

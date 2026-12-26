@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Claro u oscuro según el teléfono; la página lo nota por prefers-color-scheme. -->
+    <style name="Modo" parent="@android:style/Theme.Material.Light.NoActionBar" />
+    <style name="Base" parent="Modo">
+        <item name="android:windowBackground">@color/sol</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+    </style>
+    <style name="Hormiguita" parent="Base" />
+</resources>

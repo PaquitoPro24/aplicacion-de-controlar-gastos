@@ -418,7 +418,7 @@
       campo('f-texto').oninput = (ev) => { if (ev.target.value.trim()) revisaCopia(ev.target.value); };
       campo('f-pega').onclick = async () => {
         let texto = '';
-        try { texto = await navigator.clipboard.readText(); } catch { /* sin permiso: se pega a mano */ }
+        try { texto = H.instalar.apk ? H.instalar.apk.pega() : await navigator.clipboard.readText(); } catch { /* sin permiso: se pega a mano */ }
         if (texto.trim()) return revisaCopia(texto);
         campo('caja-texto').hidden = false;
         campo('f-texto').focus();
@@ -467,6 +467,7 @@
         if (!await H.alPortapapeles(texto)) throw new Error('sin portapapeles');
         return H.avisa('Aquí no se pueden descargar archivos. Copiamos el contenido: pégalo en una nota.');
       }
+      if (H.instalar.apk) return H.instalar.apk.guarda(nombre, texto, tipo); // pregunta dónde, y avisa por H.instalar.guardado
       // En iPhone y iPad se abre el menú de compartir: de ahí se guarda en Archivos o se manda a otra app.
       const archivo = new File([texto], nombre, { type: tipo });
       if (H.instalar.aqui.ios && navigator.canShare?.({ files: [archivo] })) {

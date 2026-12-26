@@ -19,12 +19,18 @@
   const hoja = document.getElementById('hoja');
   const metas = document.querySelectorAll('meta[name=theme-color]');
   const SOMBRA = [28, 13, 25]; // lo que oscurece la pantalla con una hoja abierta, al 70%
+  const esClaro = (rgb) => { const [r, g, b] = rgb.match(/\d+/g); return r * 0.3 + g * 0.59 + b * 0.11 > 150; };
+  const colorAbajo = () => {
+    const fondo = hoja.open ? hoja : document.elementsFromPoint(innerWidth / 2, innerHeight - 2).find((e) => e.matches('#nav, .pie-paso, .campo'));
+    return getComputedStyle(fondo || document.body).backgroundColor;
+  };
   H.tinte = () => {
     const campo = vista.firstElementChild;
     const color = getComputedStyle(campo?.classList.contains('campo') ? campo : document.body).backgroundColor;
     // Android y iOS 15 a 18 leen theme-color.
     const visto = hoja.open ? `rgb(${color.match(/\d+/g).slice(0, 3).map((n, i) => Math.round(n * 0.3 + SOMBRA[i] * 0.7)).join(', ')})` : color;
     metas.forEach((m) => { m.content = visto; });
+    H.instalar.apk?.barras(esClaro(visto), esClaro(colorAbajo()));
     // Desde iOS 26 el color sale de lo que esté fijo hasta arriba, y solo se vuelve a leer si ese elemento es nuevo.
     const antes = document.getElementById('franja');
     if (!H.instalar.aqui.ios || !H.instalar.propia() || antes?.style.backgroundColor === color) return;
@@ -64,6 +70,16 @@
   };
   H.ve = (r) => { if (ruta() === r && location.hash) H.pinta({ arriba: true }); else location.hash = r; };
   addEventListener('hashchange', () => { H.cierraHoja(); H.pinta(); });
+
+  // El botón Atrás de la app para Android. Si devuelve falso, ya no hay a dónde volver y se sale.
+  H.regresa = () => {
+    const paso = vista.querySelector('.pie-paso [data-n="-1"]');
+    if (hoja.open) H.cierraHoja();
+    else if (paso) paso.click();
+    else if (H.estado.perfil.listo && ruta() !== 'inicio') H.ve('inicio');
+    else return false;
+    return true;
+  };
 
   // ---------- Avisos ----------
   const avisos = document.getElementById('avisos');

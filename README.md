@@ -30,7 +30,11 @@ En una cuenta gratuita de GitHub el repositorio tiene que ser público. La app n
 
 Conviene instalarla antes de empezar a anotar: el iPhone guarda por separado lo que anotas en Safari y lo que anotas en la app instalada. Si ya la usabas, copia tus datos con *Ajustes → Copiar mis datos* y en la app instalada toca *Ya la usaba: traer mis datos*.
 
-En Android y en la computadora, el botón de instalar aparece en Ajustes cuando el navegador lo permite.
+## Instalarla en Android
+
+**Desde el navegador (recomendado).** Abre la misma dirección en Chrome y elige *Instalar app* o *Agregar a la pantalla principal* en el menú. También aparece un botón en Ajustes cuando el navegador lo permite; en la computadora es igual.
+
+**Con un archivo APK.** `android/construye.sh` crea uno para Android 8 o posterior, con toda la app adentro. No pide ningún permiso, ni siquiera internet, así que los cambios no le llegan solos: hay que instalar un APK nuevo encima. Guarda sus datos aparte de los del navegador.
 
 **Solo para verla:** descarga el repositorio y abre `index.html` en el navegador de una computadora.
 
@@ -52,9 +56,12 @@ HTML, CSS y JavaScript sin dependencias ni compilación.
 | `js/instalar.js` | Instalación: guía para iPhone, pantallas de arranque y aviso de versión nueva |
 | `js/nube.js` | Guardado cuando corre dentro de Claude |
 | `sw.js` | Uso sin conexión y actualizaciones |
+| `android/` | La app para Android: un WebView con los archivos de la página adentro, y el script que crea el APK |
 | `iconos/arranque/` | Pantalla de arranque para cada tamaño de iPhone, en claro y oscuro |
 
 Los cambios llegan solos a los teléfonos: al abrir la app con internet, `sw.js` busca archivos distintos y los estrena cuando los tiene todos. No hay un número de versión que actualizar. Si agregas un archivo, súmalo a la lista de `sw.js`; las pruebas avisan si falta.
+
+El APK se firma con una llave que **no está en el repositorio**. Android solo acepta actualizaciones firmadas con la misma: si se pierde, hay que desinstalar la app, y con ella sus datos. Los pasos están al inicio de `android/construye.sh`.
 
 Pruebas (Node 20 o superior):
 
