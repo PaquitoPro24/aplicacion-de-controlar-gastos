@@ -209,6 +209,11 @@ public class Principal extends Activity {
             return c == null || c.getItemCount() == 0 ? "" : String.valueOf(c.getItemAt(0).coerceToText(Principal.this));
         }
 
+        @JavascriptInterface public boolean copia(String texto) {
+            try { portapapeles.setPrimaryClip(ClipData.newPlainText("Hormiguita", texto)); return true; }
+            catch (RuntimeException e) { return false; } // demasiado grande para el portapapeles
+        }
+
         /** Pregunta dónde guardar un archivo. El resultado llega a H.instalar.guardado. */
         @JavascriptInterface public void guarda(final String nombre, final String texto, final String tipo) {
             runOnUiThread(new Runnable() {

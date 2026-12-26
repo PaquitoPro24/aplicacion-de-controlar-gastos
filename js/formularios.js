@@ -444,9 +444,10 @@
 
   // Primero a la antigua, que funciona dentro de Claude y en iPhone de hace años; si falla, con la función nueva.
   H.alPortapapeles = async (texto) => {
+    if (H.instalar.apk) return H.instalar.apk.copia(texto);
     const antes = document.activeElement;
     const t = Object.assign(document.createElement('textarea'), { value: texto, readOnly: true, className: 'oculto' });
-    t.style.cssText = 'position:fixed;top:0;left:0';
+    t.style.cssText = 'position:fixed;top:0;left:0;white-space:pre'; // sin cortar renglones: con muchos datos es doce veces más rápido
     (hoja().open ? hoja() : document.body).append(t); // con una hoja abierta, lo de afuera no se puede seleccionar
     t.focus({ preventScroll: true });
     t.setSelectionRange(0, texto.length);
